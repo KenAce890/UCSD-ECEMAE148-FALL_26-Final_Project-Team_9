@@ -48,7 +48,14 @@ python manage.py drive                                                    # game
 python manage.py drive --model models/prow.tflite --type tflite_linear     # CNN driving
 ```
 
-- Live obstacle view (detections, distances, depth, decision): `http://<nano-ip>:8890`
+- **Live window on your laptop** (masks, distances from the bumper, depth, the car's decision):
+  ```bash
+  pip install opencv-python numpy          # once
+  python obstacle_viewer.py                # car at 100.117.204.168; or: python obstacle_viewer.py <nano-ip>
+  ```
+  Keys: `q` quit, `s` snapshot, `r` record a video, `+`/`-` size (saved in `viewer_captures/`).
+  It only watches, and reconnects by itself when the car restarts. A browser at
+  `http://<nano-ip>:8890` shows the same picture; `http://<nano-ip>:8890/dets` gives the numbers.
 - The terminal prints each change: `[obstacle] slow obstacle 0.40m steer LEFT (pilot ... -> ...)`
 - At night set `OAKDPROW_IR_DOTS = 0.5` for better depth.
 - Only one program can use the OAK: stop `run_oakd_splat_nav_v2.py`, `record_oakd.py` or `mycar_prow` first.
@@ -77,5 +84,6 @@ There is no trained model on the Nano yet. Train one from the Pro W tubs as in `
 | `manage.py` | `mycar_prow` + marked `OBSTACLE AVOID` blocks | adds the model to the camera, ObstacleAvoid, ManualAssist |
 | `myconfig.py` | `mycar_prow` + `OBSTACLE_*` settings at the end | |
 | `obstacle_avoid.py` | new | model decoding, distances, avoidance, back-up, manual assist, live view |
+| `obstacle_viewer.py` | new | live window on your laptop: masks, distances, depth, decision |
 | `obstacle_model/robocar26_yolo11n_seg_256x416.blob` | new | YOLO11n-seg, 3 classes, compiled for the OAK (6 shaves) |
 | `config.py`, `check_crop.py`, `prep_splat.py`, others | `mycar_prow` / `mycar`, unchanged | |

@@ -900,7 +900,8 @@ def add_camera(V, cfg, camera_type):
             OakDProW = make_obstacle_camera(OakDProW)
             kw = dict(blob=os.path.join(cfg.CAR_PATH, cfg.OBSTACLE_BLOB),
                       conf_near=cfg.OBSTACLE_CONF_NEAR, conf_far=cfg.OBSTACLE_CONF_FAR,
-                      near_row=cfg.OBSTACLE_NEAR_ROW, stream_port=cfg.OBSTACLE_STREAM_PORT)
+                      near_row=cfg.OBSTACLE_NEAR_ROW, stream_port=cfg.OBSTACLE_STREAM_PORT,
+                      cam_front=cfg.OBSTACLE_CAMERA_TO_FRONT_M)
         cam = OakDProW(
             **kw,
             image_w=cfg.IMAGE_W,

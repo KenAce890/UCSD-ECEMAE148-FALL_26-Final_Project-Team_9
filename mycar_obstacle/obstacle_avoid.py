@@ -26,6 +26,7 @@ ManualAssist  (before DriveMode; OBSTACLE_ASSIST_MANUAL = True)
 Units: x is to the car's right, z straight ahead, meters. donkeycar steering: -1 = left, +1 = right.
 """
 import http.server
+import json
 import logging
 import os
 import threading
@@ -130,44 +131,64 @@ def measure(dets, depth_mm, fx, fy, cx, min_mm=60, max_mm=10000, near_pct=30):
 
 
 class _Stream:
-    """MJPEG debug view: http://<car-ip>:<port>"""
+    """Debug view served by the car.
+    http://<car-ip>:<port>/       MJPEG: masks, boxes, distances, depth, decision (only new frames are sent)
+    http://<car-ip>:<port>/dets   JSON: the latest detections, distances from the bumper, decision, model fps
+    Watch it in a window with obstacle_viewer.py, or in a browser."""
     def __init__(self, port):
-        self.jpg = None
-        self.lock = threading.Lock()
+        self.jpg, self.info, self.seq = None, b"{}", 0
+        self.cond = threading.Condition()
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if self.path.startswith("/dets"):
+                    with outer.cond:
+                        body = outer.info
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
+                last = -1
                 try:
                     while True:
-                        with outer.lock:
-                            j = outer.jpg
+                        with outer.cond:
+                            outer.cond.wait_for(lambda: outer.seq != last, timeout=2.0)
+                            j, last = outer.jpg, outer.seq
                         if j is not None:
                             self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
                                              + str(len(j)).encode() + b"\r\n\r\n" + j + b"\r\n")
-                        time.sleep(0.07)
-                except (BrokenPipeError, ConnectionResetError):
+                except (BrokenPipeError, ConnectionResetError, OSError):
                     pass
 
             def log_message(self, *a):
                 pass
 
         srv = http.server.ThreadingHTTPServer(("0.0.0.0", port), H)
+        srv.daemon_threads = True
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-        logger.info(f"Obstacle view: http://<car-ip>:{port}")
-        print(f"Obstacle view: http://<car-ip>:{port}")
+        logger.info(f"Obstacle view: http://<car-ip>:{port}  (window: python obstacle_viewer.py <car-ip>)")
+        print(f"Obstacle view: http://<car-ip>:{port}  (window: python obstacle_viewer.py <car-ip>)")
 
-    def publish(self, img):
-        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    def publish(self, img, info=None):
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if ok:
-            with self.lock:
+            with self.cond:
                 self.jpg = buf.tobytes()
+                if info is not None:
+                    self.info = json.dumps(info).encode()
+                self.seq += 1
+                self.cond.notify_all()
 
 
-def draw(img, dets, depth_mm, state, path_half_w, fx, cx):
+def draw(img, dets, depth_mm, state, path_half_w, fx, cx, cam_front=0.0):
     vis = img.copy()
     ov = vis.copy()
     for d in dets:
@@ -179,7 +200,8 @@ def draw(img, dets, depth_mm, state, path_half_w, fx, cx):
         x1, y1, x2, y2 = d["box"]
         col = (0, 0, 255) if d.get("in_path") else COLORS[d["class_id"]]
         cv2.rectangle(vis, (x1, y1), (x2, y2), col, 2)
-        txt = f"{d['label']} {d['score']:.2f}" + (f" {d['z_m']:.2f}m" if d["z_m"] is not None else "")
+        z = None if d["z_m"] is None else max(0.0, d["z_m"] - cam_front)       # from the bumper
+        txt = f"{d['label']} {d['score']:.2f}" + (f" {z:.2f}m {z / 0.0254:.0f}in" if z is not None else " no depth")
         cv2.putText(vis, txt, (x1, max(12, y1 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, col, 1, cv2.LINE_AA)
     # driving corridor at 1 m and 2 m ahead
     for z in (1.0, 2.0):
@@ -205,8 +227,10 @@ def make_obstacle_camera(base_cls):
 
     class OakDProWObstacle(base_cls):
         def __init__(self, blob, conf_near=0.25, conf_far=0.45, near_row=0.62,
-                     stream_port=8890, **kw):
+                     stream_port=8890, cam_front=0.0, **kw):
             self.blob = blob
+            self.cam_front = cam_front
+            self.nn_fps, self._nn_last = 0.0, None
             self.conf_near, self.conf_far, self.near_row = conf_near, conf_far, near_row
             self.nn_q = self.nnimg_q = None
             self.full_depth = None
@@ -259,13 +283,26 @@ def make_obstacle_camera(base_cls):
             depth = (cv2.resize(fd, (NN_W, NN_H), interpolation=cv2.INTER_NEAREST) if fd is not None
                      else np.zeros((NN_H, NN_W), np.uint16))
             dets = measure(raw, depth, self.fx, self.fy, self.cx)
+            now = time.time()
+            if self._nn_last is not None:
+                self.nn_fps = 0.9 * self.nn_fps + 0.1 / max(1e-3, now - self._nn_last)
+            self._nn_last = now
             for d in dets:
                 d["in_path"] = d["box"] in self.path_boxes
             self.dets = dets
             if self.stream is not None:
                 img = self.nnimg_q.tryGet()
                 if img is not None:
-                    self.stream.publish(draw(img.getCvFrame(), dets, depth, self.state, 0.24, self.fx, self.cx))
+                    view = draw(img.getCvFrame(), dets, depth, self.state, 0.24, self.fx, self.cx, self.cam_front)
+                    cv2.putText(view, f"model {self.nn_fps:.1f} fps", (NN_W - 120, NN_H - 8),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 255), 1, cv2.LINE_AA)
+                    info = {"t": now, "state": self.state, "model_fps": round(self.nn_fps, 1),
+                            "dets": [{"label": d["label"], "score": round(float(d["score"]), 2),
+                                      "bumper_m": None if d["z_m"] is None else round(max(0.0, d["z_m"] - self.cam_front), 3),
+                                      "in_path": bool(d.get("in_path")), "on_track": bool(d.get("on_track")),
+                                      "x_m": None if d.get("x_m") is None else round(float(d["x_m"]), 3)}
+                                     for d in dets if d["class_id"] != TRACK]}
+                    self.stream.publish(view, info)
 
         def run_threaded(self, recording=False):
             image, depth = super().run_threaded(recording)
