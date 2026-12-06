@@ -78,6 +78,22 @@ OAKD_RGB_ISP_SCALE_DEN = 6      # Used when OAKD_RGB_OUTPUT_MODE == "isp"
 OAKD_RGB_SENSOR_CROP_X = None   # Used when OAKD_RGB_OUTPUT_MODE == "video"
 OAKD_RGB_SENSOR_CROP_Y = None   # Used when OAKD_RGB_OUTPUT_MODE == "video"
 
+# OAK-D Pro W (CAMERA_TYPE = "OAKDPROW", oak_prow.py)
+OAKDPROW_DEPTH = True
+OAKDPROW_TUB_DEPTH = False
+OAKDPROW_IR_DOTS = 0.0
+OAKDPROW_MAX_EXPOSURE_US = 4000
+OAKDPROW_EXPOSURE_US = None
+OAKDPROW_ISO = 800
+OAKDPROW_BGR2RGB = True
+
+# Gaussian-splat capture (OAKDPROW only)
+SPLAT_MODE = "recording"   # "recording" | "always" | "off"
+SPLAT_PATH = os.path.join(CAR_PATH, 'splat_runs')
+SPLAT_FPS = 4
+SPLAT_JPEG_QUALITY = 95
+SPLAT_SAVE_DEPTH = True
+
 
 # ------------------------------------------------------------------------------
 # I2C & DISPLAY

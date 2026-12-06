@@ -1,31 +1,29 @@
 """
-Obstacle detection + stereo depth on the OAK-D camera, and obstacle avoidance for donkeycar.
+Obstacle detection + stereo depth on the OAK-D Pro W, and obstacle avoidance for donkeycar.
 
-Two donkeycar parts:
+OakDProWObstacle  (camera part; CAMERA_TYPE = "OAKDPROW" with OBSTACLE_AVOID = True)
+    The car's own OakDProW part (oak_prow.py: 160x100 RGB for the CNN/tub, aligned stereo depth,
+    exposure cap, splat capture) with one addition: the obstacle model runs ON THE CAMERA
+    (YOLO11n-seg: obstacle / person / racetrack, full 1280x800 view scaled to 416x256).
+    On the car computer (light): decode the model output, take each object's distance from the
+    stereo depth inside its mask.
+    outputs: cam/image_array, cam/depth_array (as OakDProW), obstacles/dets: list of dicts with
+             label, score, z_m (ahead, from the camera), x_lo_m/x_hi_m (left/right extent),
+             box (pixels in 416x256), free_left/free_right (open track each side, px), on_track.
 
-OakDPerception  (replaces donkeycar's OakD camera part when OBSTACLE_AVOID = True)
-    Runs ON THE CAMERA (Myriad X chip):
-      - the obstacle model (YOLO11n-seg: obstacle / person / racetrack) on the full 1280x800 view
-      - stereo depth, aligned to the color camera (IR dot projector on, for night / plain surfaces)
-    Runs on the car computer (light):
-      - decodes the model output, takes each object's distance from the depth inside its mask
-      - outputs:
-          cam/image_array   IMAGE_W x IMAGE_H BGR frame for the driving CNN (same full view as donkeycar's OakD part)
-          cam/depth_array   IMAGE_W x IMAGE_H uint16 depth in mm (for tub recording, like OakD)
-          obstacles/dets    list of dicts: label, score, z_m (ahead), x_lo_m/x_hi_m (left/right extent),
-                            box (pixels in 416x256), free_left/free_right (open track on each side, px),
-                            on_track (the object touches the track where it meets the ground)
-
-ObstacleAvoid  (goes after the pilot, before DriveMode)
+ObstacleAvoid  (after the pilot, before DriveMode)
     inputs:  user/mode, pilot/angle, pilot/throttle, obstacles/dets
     outputs: pilot/angle, pilot/throttle, obstacles/state
-    - Path clear: passes the CNN's steering/throttle through unchanged.
-    - Obstacle in the car's path: slows down as it gets closer, steers toward the side with more open
-      track, stops if it is very close. People: slows earlier, stops, never steers around closely.
-    - Only changes autopilot output; in user (manual) mode the controller is in charge.
+    Path clear: the CNN's steering/throttle pass through unchanged. Obstacle in the path: steers
+    around, slows, stops; after a stop it reverses along the path it just drove and tries again.
+    People: slows, stops, never steers around or backs up.
 
-Camera image and depth units: x is to the car's right, z is straight ahead, both in meters.
-donkeycar steering: -1 = full left, +1 = full right.
+ManualAssist  (before DriveMode; OBSTACLE_ASSIST_MANUAL = True)
+    In user (manual) mode only: slows and stops the car's forward throttle for obstacles/people in
+    the path, so obstacle stopping can be tested with the gamepad before a CNN is trained. Never
+    steers and never blocks reverse.
+
+Units: x is to the car's right, z straight ahead, meters. donkeycar steering: -1 = left, +1 = right.
 """
 import http.server
 import logging
@@ -196,141 +194,88 @@ def draw(img, dets, depth_mm, state, path_half_w, fx, cx):
     return np.hstack([vis, dv])
 
 
-class OakDPerception:
-    """Camera part: color frame for the CNN + obstacle model + stereo depth, all from one OAK-D."""
+class _DebugSink:
+    """Lets ObstacleAvoid show its decision on the camera's debug view."""
+    camera = None
 
-    def __init__(self, cfg):
-        import depthai as dai
-        self.dai = dai
-        self.width, self.height = cfg.IMAGE_W, cfg.IMAGE_H
-        here = os.path.dirname(os.path.abspath(__file__))
-        blob = getattr(cfg, "OBSTACLE_BLOB", os.path.join(here, "obstacle_model", "robocar26_yolo11n_seg_256x416.blob"))
-        self.conf_near = getattr(cfg, "OBSTACLE_CONF_NEAR", 0.25)
-        self.conf_far = getattr(cfg, "OBSTACLE_CONF_FAR", 0.45)
-        self.near_row = getattr(cfg, "OBSTACLE_NEAR_ROW", 0.62)
-        self.path_half_w = getattr(cfg, "OBSTACLE_PATH_HALF_WIDTH_M", 0.25)
-        self.look = getattr(cfg, "OBSTACLE_LOOKAHEAD_M", 2.5)
-        fps = getattr(cfg, "CAMERA_FRAMERATE", 20)
 
-        p = dai.Pipeline()
-        cam = p.create(dai.node.ColorCamera)
-        cam.setBoardSocket(dai.CameraBoardSocket.CAM_A)
-        cam.setResolution(dai.ColorCameraProperties.SensorResolution.THE_800_P)   # OAK-D Pro W: OV9782 1280x800
-        cam.setIspScale(1, 2)                         # 640x400, full field of view
-        cam.setInterleaved(False)
-        cam.setColorOrder(dai.ColorCameraProperties.ColorOrder.BGR)
-        cam.setFps(fps)
-        cam.setPreviewSize(NN_W, NN_H)
-        cam.setPreviewKeepAspectRatio(False)          # whole frame, no side crop (as the model was trained)
+def make_obstacle_camera(base_cls):
+    """OakDProW (from oak_prow.py) + the obstacle model on the camera."""
+    import depthai as dai
 
-        nn = p.create(dai.node.NeuralNetwork)
-        nn.setBlobPath(blob)
-        nn.setNumInferenceThreads(2)
-        nn.input.setBlocking(False)
-        nn.input.setQueueSize(1)
-        cam.preview.link(nn.input)
+    class OakDProWObstacle(base_cls):
+        def __init__(self, blob, conf_near=0.25, conf_far=0.45, near_row=0.62,
+                     stream_port=8890, **kw):
+            self.blob = blob
+            self.conf_near, self.conf_far, self.near_row = conf_near, conf_far, near_row
+            self.nn_q = self.nnimg_q = None
+            self.full_depth = None
+            self.dets = []
+            self.state, self.path_boxes = "", []
+            self.fx = self.fy = 1.0
+            self.cx, self.cy = NN_W / 2, NN_H / 2
+            super().__init__(**kw)          # builds the pipeline (see _build_pipeline) and opens the camera
+            self.nn_q = self.device.getOutputQueue("nn", maxSize=1, blocking=False)
+            self.nnimg_q = self.device.getOutputQueue("nnimg", maxSize=1, blocking=False)
+            K = self.calibration.getCameraIntrinsics(dai.CameraBoardSocket.CAM_A, 1280, 800)
+            sx, sy = NN_W / 1280.0, NN_H / 800.0
+            self.fx, self.fy, self.cx, self.cy = K[0][0] * sx, K[1][1] * sy, K[0][2] * sx, K[1][2] * sy
+            self.stream = _Stream(stream_port) if stream_port else None
+            _DebugSink.camera = self
+            print(f"Obstacle model on the camera: {os.path.basename(blob)}")
 
-        left = p.create(dai.node.MonoCamera)
-        right = p.create(dai.node.MonoCamera)
-        for m, s in ((left, dai.CameraBoardSocket.CAM_B), (right, dai.CameraBoardSocket.CAM_C)):
-            m.setBoardSocket(s)
-            m.setResolution(dai.MonoCameraProperties.SensorResolution.THE_400_P)
-            m.setFps(fps)
-        st = p.create(dai.node.StereoDepth)
-        st.setDefaultProfilePreset(dai.node.StereoDepth.PresetMode.HIGH_DENSITY)
-        st.initialConfig.setMedianFilter(dai.MedianFilter.KERNEL_7x7)
-        st.setLeftRightCheck(True)
-        st.setExtendedDisparity(True)                 # measures closer objects (near obstacles matter most)
-        st.setSubpixel(False)
-        st.setDepthAlign(dai.CameraBoardSocket.CAM_A)  # depth pixels line up with the color image
-        left.out.link(st.left)
-        right.out.link(st.right)
+        def _build_pipeline(self, fps, max_exposure_us, exposure_us, iso):
+            p = super()._build_pipeline(fps, max_exposure_us, exposure_us, iso)
+            cam = [n for n in p.getAllNodes() if isinstance(n, dai.node.ColorCamera)][0]
+            cam.setPreviewSize(NN_W, NN_H)
+            cam.setPreviewKeepAspectRatio(False)    # whole 1280x800 view, no side crop (as trained)
+            cam.setInterleaved(False)
+            cam.setColorOrder(dai.ColorCameraProperties.ColorOrder.BGR)
+            nn = p.create(dai.node.NeuralNetwork)
+            nn.setBlobPath(self.blob)
+            nn.setNumInferenceThreads(2)
+            nn.input.setBlocking(False)
+            nn.input.setQueueSize(1)
+            cam.preview.link(nn.input)
+            for name, src in (("nn", nn.out), ("nnimg", nn.passthrough)):
+                x = p.create(dai.node.XLinkOut)
+                x.setStreamName(name)
+                src.link(x.input)
+            return p
 
-        for name, src in (("rgb", cam.isp), ("nn", nn.out), ("nnimg", nn.passthrough), ("depth", st.depth)):
-            x = p.create(dai.node.XLinkOut)
-            x.setStreamName(name)
-            src.link(x.input)
-
-        dev_id = getattr(cfg, "OAKD_ID", None)
-        self.device = dai.Device(p, dai.DeviceInfo(dev_id)) if dev_id else dai.Device(p)
-        ir = getattr(cfg, "OBSTACLE_IR_DOT", 0.6)     # OAK-D Pro: IR dot projector helps depth at night
-        if ir:
-            try:
-                self.device.setIrLaserDotProjectorIntensity(float(ir))
-            except AttributeError:
-                try:
-                    self.device.setIrLaserDotProjectorBrightness(int(ir * 1200))
-                except Exception as e:
-                    print(f"IR dot projector not set: {e}")
-            except Exception as e:
-                print(f"IR dot projector not available on this camera: {e}")
-
-        calib = self.device.readCalibration()
-        K = calib.getCameraIntrinsics(dai.CameraBoardSocket.CAM_A, 1280, 800)
-        sx, sy = NN_W / 1280.0, NN_H / 800.0
-        self.fx, self.fy = K[0][0] * sx, K[1][1] * sy
-        self.cx, self.cy = K[0][2] * sx, K[1][2] * sy
-
-        self.q = {n: self.device.getOutputQueue(n, maxSize=1, blocking=False) for n in ("rgb", "nn", "nnimg", "depth")}
-        self.image = None
-        self.depth_small = None
-        self.depth_nn = np.zeros((NN_H, NN_W), np.uint16)
-        self.dets = []
-        self.state = ""            # set by ObstacleAvoid for the debug view
-        self.path_boxes = []
-        self.running = True
-        port = getattr(cfg, "OBSTACLE_STREAM_PORT", 8890)
-        self.stream = _Stream(port) if port else None
-        OakDPerception.instance = self
-
-    def _poll(self):
-        f = self.q["rgb"].tryGet()
-        if f is not None:
-            # 640x400 -> IMAGE_W x IMAGE_H with area averaging (like the ISP's own downscale)
-            self.image = cv2.resize(f.getCvFrame(), (self.width, self.height), interpolation=cv2.INTER_AREA)
-        d = self.q["depth"].tryGet()
-        if d is not None:
-            raw = d.getFrame()
-            self.depth_nn = cv2.resize(raw, (NN_W, NN_H), interpolation=cv2.INTER_NEAREST)
-            self.depth_small = cv2.resize(raw, (self.width, self.height), interpolation=cv2.INTER_NEAREST)
-        n = self.q["nn"].tryGet()
-        if n is not None:
+        def _poll(self):
+            super()._poll()                          # color + depth for the CNN/tub/splat, as before
+            if self.nn_q is None:
+                return
+            n = self.nn_q.tryGet()
+            if n is None:
+                return
             layers = {k: np.array(n.getLayerFp16(k)) for k in n.getAllLayerNames()}
             psize = 32 * (NN_H // 4) * (NN_W // 4)
             out1 = [v for v in layers.values() if v.size == psize][0].reshape(1, 32, NN_H // 4, NN_W // 4)
             out0 = [v for v in layers.values() if v.size != psize][0].reshape(1, 4 + NUM_CLASSES + 32, -1)
             raw = decode_seg(out0, out1, self.conf_near, self.conf_far, self.near_row)
-            self.dets = measure(raw, self.depth_nn, self.fx, self.fy, self.cx)
-            for d in self.dets:   # boxes ObstacleAvoid flagged as in the car's path (red in the debug view)
+            fd = self.full_depth
+            depth = (cv2.resize(fd, (NN_W, NN_H), interpolation=cv2.INTER_NEAREST) if fd is not None
+                     else np.zeros((NN_H, NN_W), np.uint16))
+            dets = measure(raw, depth, self.fx, self.fy, self.cx)
+            for d in dets:
                 d["in_path"] = d["box"] in self.path_boxes
+            self.dets = dets
             if self.stream is not None:
-                img = self.q["nnimg"].tryGet()
+                img = self.nnimg_q.tryGet()
                 if img is not None:
-                    self.stream.publish(draw(img.getCvFrame(), self.dets, self.depth_nn, self.state,
-                                             self.path_half_w, self.fx, self.cx))
-        if f is None and d is None and n is None:
-            time.sleep(0.002)
+                    self.stream.publish(draw(img.getCvFrame(), dets, depth, self.state, 0.24, self.fx, self.cx))
 
-    def update(self):
-        while self.running:
-            try:
-                self._poll()
-            except Exception as e:
-                logger.error(f"OakDPerception: {e}")
-                time.sleep(0.05)
+        def run_threaded(self, recording=False):
+            image, depth = super().run_threaded(recording)
+            return image, depth, [{k: v for k, v in d.items() if k != "mask"} for d in self.dets]
 
-    def run_threaded(self):
-        dets = [{k: v for k, v in d.items() if k != "mask"} for d in self.dets]
-        return self.image, self.depth_small, dets
+        def run(self, recording=False):
+            self._poll()
+            return self.run_threaded(recording)
 
-    def run(self):
-        self._poll()
-        return self.run_threaded()
-
-    def shutdown(self):
-        self.running = False
-        time.sleep(0.1)
-        self.device.close()
+    return OakDProWObstacle
 
 
 class ObstacleAvoid:
@@ -541,10 +486,42 @@ class ObstacleAvoid:
                 self.history.popleft()
         self.last_t = now
         self.sent_angle = out_angle
-        if getattr(OakDPerception, "instance", None) is not None:
-            OakDPerception.instance.state = state
-            OakDPerception.instance.path_boxes = [d["box"] for d in blockers]
+        if _DebugSink.camera is not None:
+            _DebugSink.camera.state = state
+            _DebugSink.camera.path_boxes = [d["box"] for d in blockers]
         if self.verbose and state.split(" ")[:2] != self.last_state.split(" ")[:2]:
             print(f"[obstacle] {state}  (pilot {angle:+.2f}/{throttle:.2f} -> {out_angle:+.2f}/{out_throttle:.2f})")
         self.last_state = state
         return out_angle, out_throttle, state
+
+
+class ManualAssist:
+    """Manual (user) mode only: slow/stop forward throttle for obstacles and people in the path.
+    Same distances as ObstacleAvoid; never steers, never blocks reverse."""
+
+    def __init__(self, cfg):
+        self.avoid = ObstacleAvoid(cfg)
+
+    def run(self, mode, angle, throttle, dets):
+        if mode != "user" or angle is None or throttle is None or throttle <= 0:
+            return angle, throttle
+        a = self.avoid
+        dets = [dict(d, z_m=max(0.0, d["z_m"] - a.cam_front)) if d.get("z_m") is not None else d for d in (dets or [])]
+        blockers = [d for d in dets if a.in_path(d, angle)]
+        if not blockers:
+            return angle, throttle
+        near = min(blockers, key=lambda d: d["z_m"])
+        person = near["class_id"] == PERSON
+        stop_z = a.person_stop_z if person else a.stop_z
+        slow_z = a.person_slow_z if person else a.slow_z
+        z = near["z_m"]
+        if z <= stop_z and (person or a.hits_car(near, angle)):
+            scale = 0.0
+        elif z < slow_z:
+            scale = a.min_scale + (1 - a.min_scale) * max(0.0, z - stop_z) / (slow_z - stop_z)
+        else:
+            scale = 1.0
+        if _DebugSink.camera is not None:
+            _DebugSink.camera.state = ("STOP" if scale == 0 else "slow" if scale < 1 else "clear") + f" (manual) {near['label']} {z:.2f}m"
+            _DebugSink.camera.path_boxes = [d["box"] for d in blockers]
+        return angle, throttle * scale

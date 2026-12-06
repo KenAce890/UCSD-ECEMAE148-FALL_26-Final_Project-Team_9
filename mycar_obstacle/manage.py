@@ -25,6 +25,7 @@ try:
 except:
     pass
 
+import os
 import donkeycar as dk
 from donkeycar.parts.transform import TriggeredCallback, DelayedTrigger
 from donkeycar.parts.tub_v2 import TubWriter
@@ -444,14 +445,18 @@ def drive(cfg, model_path=None, use_joystick=False, model_type=None,
           outputs=['pilot/throttle'])
 
     #
-    # OBSTACLE AVOID: slow down / steer around / stop for obstacles in the car's path.
-    # Only changes the autopilot's output; does nothing when the path is clear.
+    # OBSTACLE AVOID (obstacle_avoid.py): autopilot steers around / slows / stops / backs up for
+    # obstacles in the path; in manual mode, optionally only slows/stops. No change when the path is clear.
     #
-    if cfg.CAMERA_TYPE == "OAKD" and getattr(cfg, "OBSTACLE_AVOID", False):
-        from obstacle_avoid import ObstacleAvoid
+    if cfg.CAMERA_TYPE == "OAKDPROW" and getattr(cfg, "OBSTACLE_AVOID", False):
+        from obstacle_avoid import ObstacleAvoid, ManualAssist
         V.add(ObstacleAvoid(cfg),
               inputs=['user/mode', 'pilot/angle', 'pilot/throttle', 'obstacles/dets'],
               outputs=['pilot/angle', 'pilot/throttle', 'obstacles/state'])
+        if getattr(cfg, "OBSTACLE_ASSIST_MANUAL", False):
+            V.add(ManualAssist(cfg),
+                  inputs=['user/mode', 'user/angle', 'user/throttle', 'obstacles/dets'],
+                  outputs=['user/angle', 'user/throttle'])
 
     #
     # Decide what inputs should change the car's steering and throttle
@@ -507,6 +512,10 @@ def drive(cfg, model_path=None, use_joystick=False, model_type=None,
         types += ['gray16_array']
 
     if cfg.CAMERA_TYPE == "OAKD" and cfg.OAKD_DEPTH:
+        inputs += ['cam/depth_array']
+        types += ['gray16_array']
+
+    if cfg.CAMERA_TYPE == "OAKDPROW" and cfg.OAKDPROW_DEPTH and cfg.OAKDPROW_TUB_DEPTH:
         inputs += ['cam/depth_array']
         types += ['gray16_array']
 
@@ -881,12 +890,38 @@ def add_camera(V, cfg, camera_type):
                        'imu/accel', 'imu/gyro', 'imu/temp'],
               threaded=True)
 
-    elif cfg.CAMERA_TYPE == "OAKD" and getattr(cfg, "OBSTACLE_AVOID", False):
-        # OBSTACLE AVOID: one OAK-D part gives the CNN its image AND runs the obstacle
-        # model + stereo depth on the camera (see obstacle_avoid.py)
-        from obstacle_avoid import OakDPerception
-        V.add(OakDPerception(cfg), inputs=[],
-              outputs=['cam/image_array', 'cam/depth_array', 'obstacles/dets'],
+    elif cfg.CAMERA_TYPE == "OAKDPROW":
+        # OAK-D Pro W: small frames for the drive loop/tub + full-res splat capture
+        from oak_prow import OakDProW
+        kw = {}
+        if getattr(cfg, "OBSTACLE_AVOID", False):
+            # OBSTACLE AVOID: same camera part, plus the obstacle model running on the camera
+            from obstacle_avoid import make_obstacle_camera
+            OakDProW = make_obstacle_camera(OakDProW)
+            kw = dict(blob=os.path.join(cfg.CAR_PATH, cfg.OBSTACLE_BLOB),
+                      conf_near=cfg.OBSTACLE_CONF_NEAR, conf_far=cfg.OBSTACLE_CONF_FAR,
+                      near_row=cfg.OBSTACLE_NEAR_ROW, stream_port=cfg.OBSTACLE_STREAM_PORT)
+        cam = OakDProW(
+            **kw,
+            image_w=cfg.IMAGE_W,
+            image_h=cfg.IMAGE_H,
+            fps=cfg.CAMERA_FRAMERATE,
+            enable_depth=cfg.OAKDPROW_DEPTH,
+            ir_dots=cfg.OAKDPROW_IR_DOTS,
+            max_exposure_us=cfg.OAKDPROW_MAX_EXPOSURE_US,
+            exposure_us=cfg.OAKDPROW_EXPOSURE_US,
+            iso=cfg.OAKDPROW_ISO,
+            bgr2rgb=cfg.OAKDPROW_BGR2RGB,
+            device_id=cfg.OAKD_ID,
+            splat_mode=cfg.SPLAT_MODE,
+            splat_dir=cfg.SPLAT_PATH,
+            splat_fps=cfg.SPLAT_FPS,
+            jpeg_quality=cfg.SPLAT_JPEG_QUALITY,
+            splat_save_depth=cfg.SPLAT_SAVE_DEPTH)
+        # 'recording' tells the camera when to save splat frames (one loop behind; harmless)
+        V.add(cam, inputs=['recording'],
+              outputs=['cam/image_array', 'cam/depth_array']
+                      + (['obstacles/dets'] if getattr(cfg, "OBSTACLE_AVOID", False) else []),
               threaded=True)
 
     elif cfg.CAMERA_TYPE == "OAKD":

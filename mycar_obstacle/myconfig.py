@@ -32,13 +32,13 @@
 # # 'D435': Intel Realsense D435
 # # 'OAKD': Luxonis OAK-D
 # # 'MOCK': Simulation/Testing or when using GPS path following
-CAMERA_TYPE = "OAKD"
+# # 'OAKDPROW': Luxonis OAK-D Pro W, this folder's oak_prow.py (training frames + splat capture)
+CAMERA_TYPE = "OAKDPROW"
 # 
 # # The resolution of the input image. Higher resolution needs more processing power.
+# # 160x100 keeps the Pro W's 16:10 shape (160x120 would squash the wide view).
 IMAGE_W = 160
-IMAGE_H = 100   # OAK-D Pro W: 16:10 sensor, 1280x800 / 8 = 160x100 with no stretching
-                # (for the OAK-D Lite, which is 4:3, use 120 and ISP_SCALE_DEN 6)
-OAKD_RGB_ISP_SCALE_DEN = 8
+IMAGE_H = 100
 # 
 # # The depth of the image. 3 for RGB, 1 for Greyscale.
 # IMAGE_DEPTH = 3
@@ -76,6 +76,22 @@ OAKD_RGB_ISP_SCALE_DEN = 8
 # OAKD_RGB_ISP_SCALE_DEN = 6      # Used when OAKD_RGB_OUTPUT_MODE == "isp"
 # OAKD_RGB_SENSOR_CROP_X = None   # Used when OAKD_RGB_OUTPUT_MODE == "video"
 # OAKD_RGB_SENSOR_CROP_Y = None   # Used when OAKD_RGB_OUTPUT_MODE == "video"
+
+# OAK-D Pro W (CAMERA_TYPE = "OAKDPROW"); OAKD_ID above also picks the device
+OAKDPROW_DEPTH = True            # stereo depth aligned to the color camera
+OAKDPROW_TUB_DEPTH = False       # also put 160x100 depth in the tub (training doesn't use it)
+OAKDPROW_IR_DOTS = 0.0           # IR dot projector 0-1; helps depth on plain floors/walls indoors
+OAKDPROW_MAX_EXPOSURE_US = 4000  # auto-exposure cap so frames stay sharp while moving
+OAKDPROW_EXPOSURE_US = None      # set (with OAKDPROW_ISO) for fully manual exposure
+OAKDPROW_ISO = 800
+OAKDPROW_BGR2RGB = True          # correct colors in the tub (the OAK-D Lite recordings were BGR)
+
+# Gaussian-splat capture: full 1280x800 frames saved alongside the tub
+SPLAT_MODE = "recording"         # "recording": only while the tub records; "always"; "off"
+# SPLAT_PATH = os.path.join(CAR_PATH, 'splat_runs')   # default, set in config.py
+SPLAT_FPS = 4                    # full-res frames per second (drive slowly: ~0.3-0.5 m/s)
+SPLAT_JPEG_QUALITY = 95
+SPLAT_SAVE_DEPTH = True          # 640x400 depth PNG per splat frame
 # 
 # 
 # # ------------------------------------------------------------------------------
@@ -107,7 +123,7 @@ USE_JOYSTICK_AS_DEFAULT = True
 # 
 # # The maximum throttle output (0.0 to 1.0) allowed by the joystick.
 # # Useful for limiting speed for beginners.
-JOYSTICK_MAX_THROTTLE = 0.5
+JOYSTICK_MAX_THROTTLE = 0.2
 # 
 # # Scalar for steering. 1.0 is normal. <1.0 is less sensitive.
 JOYSTICK_STEERING_SCALE = 0.8
@@ -123,7 +139,7 @@ JOYSTICK_DEADZONE = 0.05
 # 
 # # The type of controller being used.
 # # Options: 'ps3', 'ps4', 'xbox', 'nimbus', 'wiiu', 'F710', 'rc3', 'MM1 (use for RC Hat)', 'custom'
-CONTROLLER_TYPE = 'custom'
+CONTROLLER_TYPE = 'F710'          # Jetson: F710 in X mode (the D-mode kernel driver fails on this Jetson); Pi uses 'custom'
 # 
 # # Enable listening for remote joystick control over the network.
 # USE_NETWORKED_JS = False
@@ -634,7 +650,9 @@ VESC_STEERING_OFFSET = 0.5
 # #
 # 
 # # Operations applied to the image before it hits the AI.
-# TRANSFORMATIONS = []
+# Crop the sky/background off before training and driving (applied to both).
+# Starting value for 160x100 with a level camera; check a tub image and adjust.
+TRANSFORMATIONS = ['CROP']
 # POST_TRANSFORMATIONS = []
 # 
 # # "CROP" Transformation
@@ -651,7 +669,7 @@ VESC_STEERING_OFFSET = 0.5
 # # xxxxxxxxxxxxxxxxxxxxx # bottom
 # # xxxxxxxxxxxxxxxxxxxxx #
 # # # # # # # # # # # # # #
-# ROI_CROP_TOP = 45
+ROI_CROP_TOP = 40
 # ROI_CROP_BOTTOM = 0
 # ROI_CROP_RIGHT = 0
 # ROI_CROP_LEFT = 0
@@ -832,15 +850,16 @@ VESC_STEERING_OFFSET = 0.5
 
 
 # ---------------------------------------------------------------------------
-# OBSTACLE AVOID (mycar_obstacle only; see obstacle_avoid.py)
-# The obstacle model and stereo depth run on the OAK-D camera. The CNN still
-# gets its normal IMAGE_W x IMAGE_H image and drives; this only slows down,
-# steers around, or stops when an obstacle is in the car's path.
+# OBSTACLE AVOID (mycar_obstacle only; see obstacle_avoid.py and README.md)
+# The obstacle model and stereo depth run on the OAK-D Pro W. The CNN still gets its
+# normal 160x100 image and drives; this only steers around, slows, stops or backs up
+# when an obstacle is in the car's path. Needs OAKDPROW_DEPTH = True (above).
+# At night set OAKDPROW_IR_DOTS = 0.5 (above) for better depth.
 # ---------------------------------------------------------------------------
-OBSTACLE_AVOID = True               # False = behaves exactly like mycar/
-OAKD_DEPTH = True                   # stereo depth is needed for distances
+OBSTACLE_AVOID = True               # False = behaves exactly like mycar_prow
+OBSTACLE_BLOB = 'obstacle_model/robocar26_yolo11n_seg_256x416.blob'   # relative to this folder
+OBSTACLE_ASSIST_MANUAL = True       # manual (gamepad) driving: also slow/stop for obstacles (never steers, never blocks reverse)
 OBSTACLE_STREAM_PORT = 8890         # live debug view at http://<car-ip>:8890 (0 = off)
-OBSTACLE_IR_DOT = 0.6               # OAK-D Pro IR dot projector, 0..1 (helps depth at night); 0 = off
 
 # Detection
 OBSTACLE_CONF_NEAR = 0.25           # confidence needed for objects close to the car (low in the frame)
