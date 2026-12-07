@@ -76,6 +76,7 @@ class ObstacleNode(Node):
         self.min_obstacle_h = P("min_obstacle_height_m", 0.04)   # depth guard: higher than this above the floor
         self.max_obstacle_h = P("max_obstacle_height_m", 0.60)
         self.guard_min_points = P("guard_min_points", 12)
+        self.guard_min_depth = P("guard_min_depth_m", 0.30)   # closer depth is noise (bottom image edge, low light)
         self.nn_timeout = P("nn_timeout", 0.5)
         self.latency = P("latency_s", 0.12)              # decision -> gate -> motor reacting (the frame's own age is added)
         self.age = 0.0                                    # how old the depth frame being judged is
@@ -192,7 +193,8 @@ class ObstacleNode(Node):
         if len(us) < 50:
             self.publish_limit(None, stamp)
             return
-        pts = self.points(d[vs, us], us.astype(np.float32), vs.astype(np.float32), s)
+        dv = d[vs, us]
+        pts = self.points(dv, us.astype(np.float32), vs.astype(np.float32), s)
         if self.floor is None or time.monotonic() - getattr(self, "fit_t", 0.0) > 0.5:   # the floor doesn't move fast
             self.fit_t = time.monotonic()
             self.fit_floor(pts)
@@ -200,7 +202,7 @@ class ObstacleNode(Node):
         ahead = pts[:, 0] - self.bumper_x
         c = 0.5 * math.tan(self.steer) / self.wheelbase * pts[:, 0] ** 2
         sel = (h > self.min_obstacle_h) & (h < self.max_obstacle_h) & (ahead > -0.05) & (ahead < self.lookahead) & \
-              (np.abs(pts[:, 1] - c) < self.half_w)
+              (np.abs(pts[:, 1] - c) < self.half_w) & (dv > 1000.0 * self.guard_min_depth)
         guard = None
         if sel.sum() >= self.guard_min_points:
             a = np.sort(ahead[sel])
