@@ -32,7 +32,7 @@ autopilot / MPC  ── drive_auto  ──┴─ ackermann_mux ─ drive_gate �
 - **vesc_to_odom** turns motor speed + steering into `/odom` (wheel odometry, for the EKF later).
 - The VESC also has an IMU: `/sensors/imu/raw` at 50 Hz.
 
-Gamepad (F710, switch on **X**): **hold LB** to drive · left stick up/down = speed · right stick left/right = steering ·
+Gamepad (F710, switch on **X**): **hold LB** to drive · right stick up/down = speed · left stick left/right = steering ·
 **B = e-stop** (stays stopped) · **START = resume**.
 
 ## Camera (feature 2)
@@ -242,8 +242,8 @@ All numbers are in `src/robocar26_bringup/config/car.yaml`; `./robocar26.sh buil
 
 1. **Gamepad**: `./robocar26.sh ros2 topic echo /joy` and move each stick; if speed or steering is on the
    wrong stick or backwards, fix the axis / sign of `scale` in `config/joy.yaml`.
-2. **Direction**: wheels up, hold LB, push left stick up a little. Wheels must turn forward; if backward,
-   make `speed_to_erpm_gain` negative (both places). Right stick left must steer left; if not, flip the sign
+2. **Direction**: wheels up, hold LB, push the right stick up a little. Wheels must turn forward; if backward,
+   make `speed_to_erpm_gain` negative (both places). Left stick left must steer left; if not, flip the sign
    of `steering_angle_to_servo_gain` (both places).
 3. **Straight trim**: on the floor, drive slowly straight 3 m. Drifts left → raise
    `steering_angle_to_servo_offset` by 0.01 (drifts right → lower). Note: the gain is negative.

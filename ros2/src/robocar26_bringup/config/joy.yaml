@@ -11,18 +11,18 @@ joy:
 
 joy_teleop:
   ros__parameters:
-    drive:                                  # hold LB, left stick up/down = speed, right stick = steering
+    drive:                                  # hold LB, right stick up/down = speed, left stick left/right = steering
       type: topic
       interface_type: ackermann_msgs/msg/AckermannDriveStamped
       topic_name: drive_teleop
       deadman_buttons: [9]
       axis_mappings:
         drive-speed:
-          axis: 1
+          axis: 3                           # right stick Y
           scale: 1.0                        # m/s at full stick (the drive gate caps it anyway)
           offset: 0.0
         drive-steering_angle:
-          axis: 2
+          axis: 0                           # left stick X
           scale: 0.33                       # rad at full stick (+ = left)
           offset: 0.0
     stop:                                   # B = e-stop (stays stopped)
