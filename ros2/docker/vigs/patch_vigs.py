@@ -22,6 +22,10 @@ Every change fails loudly if the upstream text moved, so a new upstream version 
 8. Track-area trimming: Gaussians far from where the car drove, below the floor / above 2.3 m, or huge, removed.
 9. People (moving: ghosts) and obstacle edges (stereo "flying pixels": floaters) masked out of the depth with
    the camera model's /oak/nn/classes.
+10. CUDA 13 / headless build fixes, PLY export size.
+11. Clean exit: the final save in main(), then _Exit (upstream's teardown triple-freed Ceres costs: SIGBUS, -7).
+12. No zero-grid kernel launches when a keyframe sees none of the map (the mid-run crash on the real camera).
+13. The same guard on every other launch sized by the Gaussian count.
 """
 import pathlib
 import sys
@@ -571,5 +575,66 @@ patch("src/GaussianSplattingSlam.cu", """        auto it = thrust::make_zip_iter
 # matches its header) and a SIGBUS when the final save at shutdown ran off the mapped memory.
 patch("src/GaussianSplattingSlam.cu", "of.write((char *)buffer_host.data(), nbGaussians * sizeof(Gaussian3D));",
       "of.write((char *)buffer_host.data(), (size_t)nbGaussians * 14 * sizeof(float));")
+
+# ---------------------------------------------------------------- 12. mid-run crash: keyframe with nothing in view
+# optimizeGaussians re-optimizes random older keyframes. When none of the current Gaussians project into that
+# keyframe (track trimming, section 8, removed what it saw; or its depth was masked/empty), numBuckets is 0 and
+# optimizeGaussiansPerGaussianPass is launched with a zero grid: "invalid argument", and CudaCheckError exits the
+# node (found with compute-sanitizer memcheck on the real camera, 2026-12-07). Skip such a keyframe this round.
+# Also: the two timing events were created on every call and never destroyed.
+# The only active CudaCheckError reads the last launch error, so a zero-grid launch anywhere before it would kill
+# the node the same way: prepareRasterization (all rendering, tracking included) launches with nbGaussians blocks.
+patch(cu, """        computeScreenSpaceParamsAndHashes_kernel<<<(nbGaussians + 127) / 128, 128>>>(""",
+      """        if (nbGaussians > 0) // robocar26: no zero-grid launch (section 12)
+        computeScreenSpaceParamsAndHashes_kernel<<<(nbGaussians + 127) / 128, 128>>>(""")
+patch(cu, """        uint32_t numBuckets = perTileBuckets[perTileBuckets.size() - 1];
+""", """        uint32_t numBuckets = perTileBuckets[perTileBuckets.size() - 1];
+        if (numBuckets == 0 || nbGaussians == 0)
+        {
+            cudaEventDestroy(start);
+            cudaEventDestroy(stop);
+            return; // robocar26: nothing of the map in this keyframe's view (patch_vigs.py section 12)
+        }
+""")
+patch(cu, """        cudaEventElapsedTime(&et, start, stop);
+        // std::cout << "optimization2 iteration time : " << et << " ms" << std::endl;
+    }""", """        cudaEventElapsedTime(&et, start, stop);
+        // std::cout << "optimization2 iteration time : " << et << " ms" << std::endl;
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+    }""")
+
+# ---------------------------------------------------------------- 11. clean exit (was SIGBUS, exit code -7)
+# Upstream's teardown frees the same Ceres cost functions three times: ~GaussianSplattingSlam deletes GSPoseCost,
+# then the ceres::Problem member (default TAKE_OWNERSHIP) and ~MarginalizationInfo (deletes every factor's
+# cost_function) delete GSPoseCost, the IMU cost and the marginalization cost again; GSPoseCost's destructor
+# then frees GPU buffers through freed memory. ~GaussianSplattingSlam also deleted GSPoseCost before stopping
+# its optimization thread. Nothing after the final save matters (the OS and the driver reclaim all memory),
+# so main() saves explicitly and leaves with _Exit, without running those destructors.
+patch("src/gaussian_splatting_slam_node.cpp", """    rclcpp::spin(std::make_shared<GaussianSplattingSlamNode>());
+    rclcpp::shutdown();
+    """, """    auto node = std::make_shared<GaussianSplattingSlamNode>();
+    rclcpp::spin(node);
+    node->saveSplat("latest.ply"); // robocar26: the final save (see patch_vigs.py section 11)
+    std::fflush(nullptr);
+    rclcpp::shutdown();
+    std::_Exit(0); // skip upstream's teardown: it frees the Ceres cost functions three times (SIGBUS)
+    """)
+patch("src/gaussian_splatting_slam_node.cpp", "int main(", "#include <cstdio>\n#include <cstdlib>\n\nint main(")
+patch(node, """        saveSplat("latest.ply"); // robocar26: keep the map when stopped""",
+      """        // robocar26: the final save is in main() (section 11); this destructor no longer runs""")
+
+# ---------------------------------------------------------------- 13. every Gaussian-count launch guarded
+# Section 12 guards the launches that crashed. Every other kernel sized by nbGaussians would fail the same way
+# (zero grid -> "invalid argument" -> CudaCheckError exits) if the map is ever empty, e.g. right after the track
+# trimming (section 8) removes everything: skip those launches when there are no Gaussians.
+import re
+_p = root / cu
+_s = _p.read_text()
+_s, _n = re.subn(r"\n(\s*)(?!if \(nbGaussians > 0\))(\w+<<<\(nbGaussians \+ )",
+                 r"\n\1if (nbGaussians > 0) // robocar26: no zero-grid launch (section 13)\n\1\2", _s)
+if _n < 10:
+    sys.exit(f"patch_vigs: section 13 expected >= 10 nbGaussians launches, found {_n}")
+_p.write_text(_s)
 
 print("patch_vigs: all changes applied")
