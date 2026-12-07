@@ -53,8 +53,8 @@ ackermann_mux:
 
 drive_gate:
   ros__parameters:
-    max_speed: 1.0       # m/s forward, hard cap for everything
-    max_reverse: 0.5     # m/s backward
+    max_speed: 0.2       # m/s forward, hard cap for everything (0.2 while calibrating/testing; was 1.0)
+    max_reverse: 0.2     # m/s backward (0.2 while testing; was 0.5)
     max_steer: 0.33      # rad (19 deg), the servo range above
     cmd_timeout: 0.25    # s without commands -> stop
     limit_timeout: 0.5

@@ -19,7 +19,7 @@ joy_teleop:
       axis_mappings:
         drive-speed:
           axis: 3                           # right stick Y
-          scale: 1.0                        # m/s at full stick (the drive gate caps it anyway)
+          scale: 0.2                        # m/s at full stick = the drive gate's cap (was 1.0)
           offset: 0.0
         drive-steering_angle:
           axis: 0                           # left stick X
