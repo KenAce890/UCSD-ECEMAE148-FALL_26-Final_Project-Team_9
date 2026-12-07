@@ -3,7 +3,7 @@
 car:
   length: 0.483            # 19 in
   width: 0.279             # 11 in
-  wheelbase: 0.33          # CALIBRATE (also vesc_to_odom_node.wheelbase in car.yaml)
+  wheelbase: 0.26          # measured 2026-12-07 (also vesc_to_odom_node.wheelbase in car.yaml)
   rear_axle_to_front_bumper: 0.40   # CALIBRATE
 camera:                    # the OAK-D Pro W's center (between the lenses), from base_link
   x: 0.273                 # CALIBRATE: rear_axle_to_front_bumper - 0.127 (lens is 5 in behind the bumper)
