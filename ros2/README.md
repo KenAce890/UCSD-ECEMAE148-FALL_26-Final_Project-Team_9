@@ -115,7 +115,7 @@ RTAB-Map on the color + aligned depth (`robocar26_localization/launch/slam.launc
 - `rgbd_odometry`: visual odometry -> `/slam/odom` -> `ekf_inputs` (drops lost frames, sane uncertainty) -> `/vo/odom`
   -> EKF. It catches wheel slip. ~8 results/s (one CPU core), ~150 ms late: the EKF keeps 0.4 s of history for it.
 - `rtabmap`: keyframe graph, recognises places it has seen (each new lap) and publishes `map -> odom`.
-  Map database: `/data/maps/rtabmap.db` (= `~/t7/robocar/maps`). `map:=new` (default) moves the old one aside,
+  Map database: `/data/maps/rtabmap.db` (= `/mnt/t7/robocar/maps`). `map:=new` (default) moves the old one aside,
   `map:=continue` keeps adding, `map:=localize` drives on the saved map without changing it (prior map).
 - `/slam/map`: a 2D grid from depth (for viewing; the planner uses the costmap below).
 - Two fixes it needed: camera frames are bigger than Fast DDS's default shared-memory segment, so most were lost
@@ -162,7 +162,7 @@ e-stop turns it off. The gamepad (LB held) always overrides it; the gate still a
 ## Splats lap by lap (feature 8)
 
 `robocar26_mapping/lap_recorder` (on with `car`; `record_laps:=false` to skip): sharp keyframes every 15 cm / 8°
-with the SLAM pose; each completed lap writes `~/t7/robocar/splats/<run>/lap_N/` = a nerfstudio training set of all
+with the SLAM pose; each completed lap writes `/mnt/t7/robocar/splats/<run>/lap_N/` = a nerfstudio training set of all
 keyframes so far (undistorted images, depth, poses, start point cloud). `car pc:=true` adds `pc_stream`: JPEG color +
 lossless PNG depth at 10/s (~1.4 MB/s) for VIGS-Fusion. The PC side (training lap by lap, VIGS-Fusion launch) is in
 [`pc/README.md`](pc/README.md).
@@ -171,8 +171,10 @@ lossless PNG depth at 10/s (~1.4 MB/s) for VIGS-Fusion. The PC side (training la
 
 `./robocar26.sh vigs` runs VIGS-Fusion (Gaussian-splatting SLAM on the GPU) next to the car stack in its own
 container (`docker/vigs/`, image `robocar26-vigs`), capped at 2.2 GB. It uses the OAK color + depth + IMU, saves
-`lap_N.ply` on each lap and `latest.ply` (on `/vigs/save`, every few minutes, at shutdown) to
-`~/t7/robocar/splats/vigs/`, and reports on `/vigs/status` (Gaussians, cap, keyframes, tile entries, trimmed,
+`lap_N.ply` on each lap and `latest.ply` (on `/vigs/save`, every few minutes, at shutdown) to its own folder on
+the T7, `/mnt/t7/robocar/splats/vigs/<date_time>/` (a new one each run, so the next splat never overwrites it);
+at Ctrl+C `docker/vigs/run_vigs.sh` packs them to `.splat.gz` in the same folder and the container exits, freeing
+its memory. Nothing is kept on the Jetson's SD card. It reports on `/vigs/status` (Gaussians, cap, keyframes, tile entries, trimmed,
 masked frames). Our changes (`docker/vigs/patch_vigs.py`, applied at build): memory budget (`max_gaussians`
 1.5 M, `tile_reserve`, `max_keyframes`), 16-bit depth in mm, headless, lap / on-demand saves, undistortion,
 sensor-data QoS, trimming to the track area (`roi_*`: 3 m around where the car has been, 6 m ahead, -0.6..2.3 m

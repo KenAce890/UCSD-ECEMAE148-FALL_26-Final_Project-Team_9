@@ -5,12 +5,12 @@ The car never trains anything; it records and streams. The PC (RTX 5070-class GP
 ## 1. Splats, lap by lap (works without ROS on the PC)
 
 On the car, `./robocar26.sh car` runs the **lap recorder**: sharp keyframes every 15 cm with their SLAM pose.
-Each time the car passes the lap start, it writes `~/t7/robocar/splats/<run>/lap_N/` (nerfstudio format:
+Each time the car passes the lap start, it writes `/mnt/t7/robocar/splats/<run>/lap_N/` (nerfstudio format:
 `transforms.json` with undistorted pinhole images, depth in mm, and `sparse_pc.ply` start points).
 
 Get it to the PC, either by hand:
 
-    rsync -a jetson@<car>:t7/robocar/splats/<run> /data/robocar26/
+    rsync -a jetson@<car>:/mnt/t7/robocar/splats/<run> /data/robocar26/
 
 or automatically after every lap: set `pc_dest: "me@my-pc:/data/robocar26"` in
 `ros2/src/robocar26_mapping/config/mapping.yaml` (the car needs an ssh key for the PC).

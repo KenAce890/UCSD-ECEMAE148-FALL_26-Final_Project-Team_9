@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trains a Gaussian splat for every finished lap the car recorded (lap by lap, never in the car's control loop).
-#   ./train_laps.sh /data/robocar26/20261206_181500        (a run folder copied from the car's ~/t7/robocar/splats)
+#   ./train_laps.sh /data/robocar26/20261206_181500        (a run folder copied from the car's /mnt/t7/robocar/splats)
 # Needs nerfstudio (pip install nerfstudio; CUDA GPU). Each lap_N/ holds every keyframe up to lap N, so later laps
 # give fuller splats. Waits for new laps until Ctrl+C. Output: <run>/lap_N/splat.ply (+ nerfstudio outputs/).
 set -euo pipefail

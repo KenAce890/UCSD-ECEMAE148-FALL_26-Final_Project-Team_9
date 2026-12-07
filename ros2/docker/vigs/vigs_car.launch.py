@@ -1,9 +1,12 @@
 """VIGS-Fusion on the car (its own container, robocar26-vigs; started by ./robocar26.sh vigs).
 Needs the car's stack running (camera + IMU + TF): ./robocar26.sh car ...
 Memory: GPU buffers are reserved at start for max_gaussians (patch_vigs.py); the container is capped at 2.2 GB.
-Splats: /data/splats/vigs/latest.ply (every save_every_s and at stop) and lap_N.ply at each lap (lap recorder).
+Splats (on the T7, /data = /mnt/t7/robocar): /data/splats/vigs/<date_time>/latest.ply (every save_every_s and at stop)
+and lap_N.ply at each lap (lap recorder); run_vigs.sh packs them to .splat.gz when VIGS stops.
 Status: /vigs/status (JSON). Its pose (/vigs/odom, frame vigs_map) is not used for driving.
 """
+import time
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration
@@ -16,7 +19,8 @@ def generate_launch_description():
         DeclareLaunchArgument("max_gaussians", default_value="1500000"),
         DeclareLaunchArgument("tile_reserve", default_value="8", description="tile entries reserved per Gaussian (sims peaked at 1.2; 12 B each)"),
         DeclareLaunchArgument("max_keyframes", default_value="150"),
-        DeclareLaunchArgument("save_dir", default_value="/data/splats/vigs"),
+        DeclareLaunchArgument("save_dir", default_value="/data/splats/vigs/" + time.strftime("%Y%m%d_%H%M%S"),
+                              description="on the T7; a new folder each run so splats never overwrite each other"),
         DeclareLaunchArgument("roi", default_value="true", description="trim to the track area (patch_vigs.py 8)"),
         DeclareLaunchArgument("roi_radius", default_value="3.0", description="m sideways from where the car drove"),
         Node(package="vigs_fusion", executable="gaussian_splatting_slam_node", name="vigs", output="screen",

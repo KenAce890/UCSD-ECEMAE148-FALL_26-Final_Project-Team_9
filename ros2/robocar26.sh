@@ -6,7 +6,8 @@
 #   ./robocar26.sh car        everything so far: base + camera + EKF   (car usb:=2 until the USB 3 cable)
 #   ./robocar26.sh base       drive with the gamepad: VESC + gamepad + safety gate + wheel odometry
 #   ./robocar26.sh record     record a drive to the T7 (~/t7/bags), Ctrl+C to stop
-#   ./robocar26.sh vigs       VIGS-Fusion live splats on the GPU (own container, max 2.2 GB); car must be running
+#   ./robocar26.sh vigs       VIGS-Fusion live splats on the GPU (own container, max 2.2 GB); car must be running;
+#                             saved to the T7 (/mnt/t7/robocar/splats/vigs/<date_time>/), packed to .splat.gz at Ctrl+C
 #   ./robocar26.sh vigs-test  VIGS-Fusion on simulated laps (memory, cap, saving, drift)
 #   ./robocar26.sh stop       stop the container
 #   ./robocar26.sh <command>  run any command inside, e.g. ./robocar26.sh ros2 topic list
@@ -35,7 +36,7 @@ if [ "${1:-}" = vigs ] || [ "${1:-}" = vigs-test ]; then
   if [ "$1" = vigs-test ]; then
     VCMD="python3 /ws/tests/vigs_sim_check.py"; VNAME=robocar26-vigs-test
   else
-    VCMD="ros2 launch /ws/docker/vigs/vigs_car.launch.py ${*:2}"; VNAME=robocar26-vigs
+    VCMD="bash /ws/docker/vigs/run_vigs.sh ${*:2}"; VNAME=robocar26-vigs   # own T7 folder per run, packed at stop
   fi
   docker rm -f $VNAME >/dev/null 2>&1 || true
   exec docker run --rm --init --name $VNAME --net host --ipc host --runtime nvidia \

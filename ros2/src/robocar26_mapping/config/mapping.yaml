@@ -1,7 +1,7 @@
 # Feature 8: lap-by-lap splat data on the car, compressed camera stream to the PC.
 lap_recorder:
   ros__parameters:
-    output_dir: /data/splats     # = ~/t7/robocar/splats on the Jetson
+    output_dir: /data/splats     # = /mnt/t7/robocar/splats on the Jetson (the T7)
     keyframe_m: 0.15             # a keyframe every 15 cm ...
     keyframe_deg: 8.0            # ... or 8° of turning
     min_lap_m: 5.0               # a lap is at least this long ...
