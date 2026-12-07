@@ -25,9 +25,9 @@ obstacle_node:
     decel: 1.0                   # m/s² braking the car surely has (speed limit = what stops in the room left)
     creep_speed: 0.15            # m/s just before the stop distance
     slow_speed: 0.4              # m/s at the slow distance
-    min_obstacle_height_m: 0.04  # depth guard: points this high above the fitted floor count
+    min_obstacle_height_m: 0.08  # depth guard: points this high above the fitted floor count (0.04 tripped on uneven outdoor paving, 2026-12-07)
     max_obstacle_height_m: 0.60
-    guard_min_points: 12
+    guard_min_points: 20         # was 12: paving bumps gave 3-12 points
     guard_min_depth_m: 0.30      # depth guard ignores depth closer than this to the camera (~0.17 m past the bumper): stereo noise there, worst in low light
     nn_timeout: 0.5
     latency_s: 0.12              # distances count minus speed x (depth frame age + this: gate + motor reacting)
