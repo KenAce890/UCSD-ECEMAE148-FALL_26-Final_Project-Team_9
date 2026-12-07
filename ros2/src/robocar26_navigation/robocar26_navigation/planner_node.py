@@ -56,7 +56,7 @@ class Planner(Node):
         self.a_dec = P("decel", 1.0)
         self.n, self.ds = P("horizon_steps", 25), P("step_m", 0.1)
         self.scan_w = P("scan_half_width_m", 1.2)
-        self.track_w = P("track_width_m", 0.9)              # first guess, learned from both lines
+        self.track_w = P("track_width_m", 1.13)             # first guess, learned from both lines
         self.center_gain = P("center_lookahead_m", 0.6)
         self.keep_middle = P("keep_from_edge_m", 0.08)
         self.steer_rate = P("steer_rate", 2.5)              # rad/s the servo turns

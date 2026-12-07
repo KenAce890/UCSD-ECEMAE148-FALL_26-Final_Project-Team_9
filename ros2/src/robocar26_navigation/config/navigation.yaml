@@ -36,7 +36,7 @@ planner:
     horizon_steps: 25            # MPC: 25 steps of 0.1 m = 2.5 m ahead
     step_m: 0.1
     scan_half_width_m: 1.2
-    track_width_m: 0.9           # first guess, learned from the lines
+    track_width_m: 1.13          # measured: 2.33 car lengths (0.483 m); still learned from the lines
     center_lookahead_m: 0.6
     keep_from_edge_m: 0.08
     steer_rate: 2.5              # rad/s servo speed (MPC steering-change limit)

@@ -37,7 +37,7 @@ class GridView:
 
 
 class Corridor:
-    def __init__(self, n=25, ds=0.1, scan_w=1.2, track_w=0.9, center_gain=0.6, keep_middle=0.08, wheelbase=0.33, max_steer=0.33):
+    def __init__(self, n=25, ds=0.1, scan_w=1.2, track_w=1.13, center_gain=0.6, keep_middle=0.08, wheelbase=0.33, max_steer=0.33):
         self.n, self.ds, self.scan_w, self.track_w = n, ds, scan_w, track_w
         self.center_gain, self.keep_middle, self.L, self.max_steer = center_gain, keep_middle, wheelbase, max_steer
         self.side, self.side_t = 0, 0.0
