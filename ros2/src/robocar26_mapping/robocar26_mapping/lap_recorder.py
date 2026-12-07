@@ -232,7 +232,21 @@ class LapRecorder(Node):
             if self.pc_dest:
                 subprocess.Popen(["rsync", "-a", self.dir, self.pc_dest], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         finally:
+            self.give_back()
             self.busy = False
+
+    def give_back(self):
+        """The container runs as root: hand the run folder to the owner of output_dir (the jetson user on the T7),
+        so it can be moved or deleted without sudo."""
+        try:
+            st = os.stat(self.root)
+            if st.st_uid == os.getuid() or not os.path.isdir(self.dir):
+                return
+            for d, _, files in os.walk(self.dir):
+                for p in [d] + [os.path.join(d, n) for n in files]:
+                    os.chown(p, st.st_uid, st.st_gid)
+        except OSError as e:
+            self.get_logger().warn(f"could not hand {self.dir} to the T7 owner: {e}")
 
     def status(self):
         self.pub_status.publish(String(data=json.dumps({"run": self.run, "keyframes": len(self.frames), "laps": self.lap,
@@ -247,6 +261,7 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        node.give_back()                        # frames after the last lap too
         node.destroy_node()
         rclpy.try_shutdown()
 

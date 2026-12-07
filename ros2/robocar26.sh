@@ -39,7 +39,7 @@ if [ "${1:-}" = vigs ] || [ "${1:-}" = vigs-test ]; then
     VCMD="bash /ws/docker/vigs/run_vigs.sh ${*:2}"; VNAME=robocar26-vigs   # own T7 folder per run, packed at stop
   fi
   docker rm -f $VNAME >/dev/null 2>&1 || true
-  exec docker run --rm --init --name $VNAME --net host --ipc host --runtime nvidia \
+  exec docker run --rm --init --name $VNAME --net host --ipc host -v /etc/localtime:/etc/localtime:ro --runtime nvidia \
     --memory 2200m --memory-swap 2200m \
     -v "$WS":/ws:ro -v /mnt/t7/robocar:/data -e ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-26} -e CAP=${CAP:-1500000} -e VIGS_OUT=/data/vigs_sim \
     -e FASTRTPS_DEFAULT_PROFILES_FILE=/ws/fastdds.xml \
@@ -48,7 +48,7 @@ fi
 
 if ! docker ps --format '{{.Names}}' | grep -qx $NAME; then
   docker rm -f $NAME >/dev/null 2>&1 || true
-  docker run -d --init --name $NAME --net host --ipc host --privileged --runtime nvidia \
+  docker run -d --init --name $NAME --net host --ipc host -v /etc/localtime:/etc/localtime:ro --privileged --runtime nvidia \
     -v /dev:/dev -v /run/udev:/run/udev:ro \
     -v "$WS":/ws -v /mnt/t7/robocar:/data \
     $IMG sleep infinity >/dev/null

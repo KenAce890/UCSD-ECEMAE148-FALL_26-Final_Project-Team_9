@@ -171,7 +171,7 @@ lossless PNG depth at 10/s (~1.4 MB/s) for VIGS-Fusion. The PC side (training la
 
 `./robocar26.sh vigs` runs VIGS-Fusion (Gaussian-splatting SLAM on the GPU) next to the car stack in its own
 container (`docker/vigs/`, image `robocar26-vigs`), capped at 2.2 GB. It uses the OAK color + depth + IMU, saves
-`lap_N.ply` on each lap and `latest.ply` (on `/vigs/save`, every few minutes, at shutdown) to its own folder on
+`lap_N.ply` on each lap and `latest.ply` (on `/vigs/save`, every 30 s, at shutdown) to its own folder on
 the T7, `/mnt/t7/robocar/splats/vigs/<date_time>/` (a new one each run, so the next splat never overwrites it);
 at Ctrl+C `docker/vigs/run_vigs.sh` packs them to `.splat.gz` in the same folder and the container exits, freeing
 its memory. Nothing is kept on the Jetson's SD card. It reports on `/vigs/status` (Gaussians, cap, keyframes, tile entries, trimmed,
