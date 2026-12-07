@@ -34,5 +34,9 @@ def generate_launch_description():
             launch_arguments={"map": LaunchConfiguration("map"), "vo": LaunchConfiguration("vo")}.items(), condition=IfCondition(LaunchConfiguration("slam"))),
         Node(package="robocar26_localization", executable="ekf_inputs", name="ekf_inputs", parameters=[ekf], output="screen",
              additional_env={"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}),
-        Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", parameters=[ekf], output="screen"),
+        # nice -10: at load spikes (stack start, VIGS/RTAB-Map keyframes) the 30 Hz filter missed its period by 1-2
+        # cycles (up to 0.29 s at start-up in dataset 2); a higher priority keeps it on time. The car container is
+        # root + privileged, so raising priority is allowed; elsewhere nice just fails over to normal priority.
+        Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", parameters=[ekf], output="screen",
+             prefix="nice -n -10"),
     ])

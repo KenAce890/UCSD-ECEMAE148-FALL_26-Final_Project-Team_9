@@ -214,10 +214,17 @@ class OakNode(Node):
         self.get_logger().info(f"IMU -> color camera: {src}, t = {np.round(T[:3, 3], 4)} m")
 
     # ------------------------------------------------------------------ publishing
-    @staticmethod
-    def stamp_of(ts):
-        """depthai timestamps use the host's monotonic clock; convert to ROS (wall) time."""
-        t = ts.total_seconds() + (time.time() - time.monotonic())
+    _wall_offset = None
+
+    @classmethod
+    def stamp_of(cls, ts):
+        """depthai timestamps use the host's monotonic clock; convert to ROS (wall) time. The wall-minus-monotonic
+        offset is measured once (and only re-measured on a real clock step > 0.5 s): measuring it per message made
+        the stamps jitter by milliseconds, which sent ~1 in 10^4 IMU stamps backwards and corrupted VIGS's IMU."""
+        off = time.time() - time.monotonic()
+        if cls._wall_offset is None or abs(off - cls._wall_offset) > 0.5:
+            cls._wall_offset = off
+        t = ts.total_seconds() + cls._wall_offset
         return Time(sec=int(t), nanosec=int((t % 1) * 1e9))
 
     def image(self, arr, enc, stamp):
@@ -252,6 +259,7 @@ class OakNode(Node):
             self.depth_wait.popleft()
 
     def loop(self):
+        self.last_imu_t = -1.0
         self.color_ts = deque(maxlen=4)        # (device time, ROS stamp) of the last color frames
         self.depth_wait = deque()
         self.paired = 0
@@ -277,6 +285,10 @@ class OakNode(Node):
                     busy = True
                     for p in pkt.packets:
                         a, g = p.acceleroMeter, p.gyroscope
+                        tg = g.getTimestamp().total_seconds()
+                        if tg <= self.last_imu_t:      # never publish an IMU sample older than the last one
+                            continue
+                        self.last_imu_t = tg
                         m = Imu()
                         m.header.stamp, m.header.frame_id = self.stamp_of(g.getTimestamp()), IMU_FRAME
                         m.orientation_covariance[0] = -1.0
