@@ -22,7 +22,7 @@ ackermann_to_vesc_node:
   ros__parameters:
     speed_to_erpm_gain: 4480.0          # measured 2026-12-07: 13 runs over 4 car lengths (1.93 m), mean 865 counts, ±2%
     speed_to_erpm_offset: 0.0
-    steering_angle_to_servo_gain: -1.2135   # CALIBRATE: full-lock circle; negative = + angle (left) lowers the servo
+    steering_angle_to_servo_gain: -1.03     # full-lock circles 2026-12-07: rear radius 0.84 m left / 0.79 m right -> 21.4 / 22.7 deg at wheelbase 0.33; negative = left lowers the servo
     steering_angle_to_servo_offset: 0.494   # trim 2026-12-07: 0.5 drifted right ~0.07 m per 3 m (lower = more left)
 
 # wheel odometry from the VESC (must use the SAME four numbers as above)
@@ -33,7 +33,7 @@ vesc_to_odom_node:
     speed_to_erpm_gain: 4480.0
     speed_to_erpm_offset: 0.0
     use_servo_cmd_to_calc_angular_velocity: true
-    steering_angle_to_servo_gain: -1.2135
+    steering_angle_to_servo_gain: -1.03
     steering_angle_to_servo_offset: 0.494
     wheelbase: 0.33                     # CALIBRATE: measure front axle to rear axle, meters
     publish_tf: false                   # the EKF (robocar26_localization) publishes odom -> base_link
@@ -55,7 +55,7 @@ drive_gate:
   ros__parameters:
     max_speed: 0.4       # m/s forward, hard cap (0.4 while testing: at 0.2 = ~900 ERPM the sensorless motor stalls on the floor; was 1.0)
     max_reverse: 0.4     # m/s backward (0.4 while testing; was 0.5)
-    max_steer: 0.33      # rad (19 deg), the servo range above
+    max_steer: 0.374     # rad (21.4 deg) = measured full left lock (right reaches 22.7); curvature 1/0.84 m
     cmd_timeout: 0.25    # s without commands -> stop
     limit_timeout: 0.5
     rate: 50.0
