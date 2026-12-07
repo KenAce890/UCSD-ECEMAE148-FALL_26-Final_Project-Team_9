@@ -60,7 +60,7 @@ TOPICS = {  # topic: (type, min rate, max rate, qos)
     "/wheel/odom": (Odometry, 40, 60, 10),
     "/oak/imu/data": (Imu, 60, 450, qos_profile_sensor_data),
     "/imu/yaw": (Imu, 60, 450, qos_profile_sensor_data),
-    "/odometry/filtered": (Odometry, 40, 60, 10),
+    "/odometry/filtered": (Odometry, 25, 36, 10),
     # camera: rates and ages from the small camera_info messages (same timestamps as the images), so this
     # Python checker doesn't fall behind decoding two raw video streams; one image of each is grabbed later
     "/oak/rgb/camera_info": (CameraInfo, CAM_MIN, 35, qos_profile_sensor_data),

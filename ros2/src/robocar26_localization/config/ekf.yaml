@@ -3,7 +3,7 @@
 # Visual SLAM (feature 5) adds the map -> odom correction; this filter stays smooth and local.
 ekf_filter_node:
   ros__parameters:
-    frequency: 50.0
+    frequency: 30.0                   # planner runs at 20 Hz; 50 missed its 20 ms budget under load (VIGS start)
     sensor_timeout: 0.2
     two_d_mode: true
     publish_tf: true                  # odom -> base_link (vesc_to_odom no longer publishes it)

@@ -23,7 +23,11 @@ if ! docker image inspect $IMG >/dev/null 2>&1 || [ "$WS/docker/Dockerfile" -nt 
   docker rm -f $NAME >/dev/null 2>&1 || true     # restart the container on the new image
 fi
 
-if [ "${1:-}" = stop ]; then docker rm -f $NAME robocar26-vigs 2>/dev/null; exit; fi
+if [ "${1:-}" = stop ]; then
+  # VIGS first, gently: SIGTERM -> run_vigs.sh -> VIGS saves latest.ply, packs it on the T7, exits (up to 30 s)
+  docker stop -t 30 robocar26-vigs >/dev/null 2>&1 || true
+  docker rm -f $NAME robocar26-vigs 2>/dev/null; exit
+fi
 
 # VIGS-Fusion (live splats) in its own container: GPU, capped at 2.2 GB so it can never starve the driving stack
 if [ "${1:-}" = vigs ] || [ "${1:-}" = vigs-test ]; then
