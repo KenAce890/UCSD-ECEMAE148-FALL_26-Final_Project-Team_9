@@ -5,7 +5,7 @@
 #   ./robocar26.sh build      build our workspace (do this after changing code)
 #   ./robocar26.sh car        everything so far: base + camera + EKF   (car usb:=2 until the USB 3 cable)
 #   ./robocar26.sh base       drive with the gamepad: VESC + gamepad + safety gate + wheel odometry
-#   ./robocar26.sh record     record a drive to the T7 (~/t7/bags), Ctrl+C to stop
+#   ./robocar26.sh record     record a drive to the T7 (/mnt/t7/robocar/bags), Ctrl+C to stop
 #   ./robocar26.sh vigs       VIGS-Fusion live splats on the GPU (own container, max 2.2 GB); car must be running;
 #                             saved to the T7 (/mnt/t7/robocar/splats/vigs/<date_time>/), packed to .splat.gz at Ctrl+C
 #   ./robocar26.sh vigs-test  VIGS-Fusion on simulated laps (memory, cap, saving, drift)

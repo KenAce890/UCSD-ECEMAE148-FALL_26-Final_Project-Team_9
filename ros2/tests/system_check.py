@@ -215,7 +215,7 @@ p.spin_for(3.0)
 report(slam["vo"] >= 3 * 5, f"EKF gets visual odometry: /vo/odom {slam['vo'] / 3:.0f}/s")
 report(slam["info"] >= 2, f"RTAB-Map working: {slam['info']} updates in 3 s")
 report(p.tf_parents.get("odom") == {"map"}, f"odom's parent on /tf: {p.tf_parents.get('odom') or 'none'} (want map, from RTAB-Map)")
-report(os.path.exists("/data/maps/rtabmap.db"), "map database /data/maps/rtabmap.db (= ~/t7/robocar/maps on the Jetson)")
+report(os.path.exists("/data/maps/rtabmap.db"), "map database /data/maps/rtabmap.db (= /mnt/t7/robocar/maps on the Jetson)")
 
 print("== costmap + planner")
 from nav_msgs.msg import OccupancyGrid
