@@ -5,7 +5,7 @@ lap_recorder:
     keyframe_m: 0.15             # a keyframe every 15 cm ...
     keyframe_deg: 8.0            # ... or 8° of turning
     min_lap_m: 5.0               # a lap is at least this long ...
-    lap_radius_m: 0.6            # ... and ends within this distance of where it started
+    lap_radius_m: 1.5            # ... and ends crossing the start line within this distance of the start point (either direction)
     sharpness_ratio: 0.5         # skip blurred frames (sharpness < half of the recent ones)
     points_per_frame: 1500       # starting points for the splat, from each keyframe's depth
     max_depth_m: 4.0

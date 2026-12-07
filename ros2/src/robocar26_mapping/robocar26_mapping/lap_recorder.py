@@ -64,7 +64,7 @@ class LapRecorder(Node):
         P = lambda n, v: self.declare_parameter(n, v).value
         self.root = P("output_dir", "/data/splats")
         self.kf_dist, self.kf_angle = P("keyframe_m", 0.15), math.radians(P("keyframe_deg", 8.0))
-        self.min_lap, self.lap_radius = P("min_lap_m", 5.0), P("lap_radius_m", 0.6)
+        self.min_lap, self.lap_radius = P("min_lap_m", 5.0), P("lap_radius_m", 1.5)
         self.sharp_ratio = P("sharpness_ratio", 0.5)       # keep frames at least this sharp vs. recent ones
         self.points_per_frame = P("points_per_frame", 1500)
         self.max_depth = P("max_depth_m", 4.0)
@@ -200,7 +200,14 @@ class LapRecorder(Node):
             return
         sx, sy, syaw, st = self.lap_start
         dy = abs(math.atan2(math.sin(yaw - syaw), math.cos(yaw - syaw)))
-        if self.travelled - st >= self.min_lap and math.hypot(x - sx, y - sy) < self.lap_radius and dy < math.radians(60):
+        # a lap = crossing the start line (through the start point, across the start heading) within lap_radius of
+        # the start point, in either direction: lanes near the lines and SLAM drift of 1-2 m missed the old 0.6 m circle
+        lon = (x - sx) * math.cos(syaw) + (y - sy) * math.sin(syaw)
+        lat = -(x - sx) * math.sin(syaw) + (y - sy) * math.cos(syaw)
+        prev, self.prev_lon = getattr(self, "prev_lon", None), lon
+        crossed = prev is not None and ((dy < math.radians(60) and prev < 0.0 <= lon) or
+                                        (dy > math.radians(120) and prev > 0.0 >= lon))
+        if self.travelled - st >= self.min_lap and abs(lat) < self.lap_radius and crossed:
             self.lap += 1
             lap_s, lap_m = time.monotonic() - self.lap_t, self.travelled - st
             self.lap_start = (sx, sy, syaw, self.travelled)

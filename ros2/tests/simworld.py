@@ -21,7 +21,7 @@ class Camera:
     w: int = 320
     h: int = 200
     fx: float = 142.0                      # 640x400 OAK color at half size: ~97° wide
-    x: float = 0.273                       # mount in base_link (robot.yaml)
+    x: float = 0.292                       # mount in base_link (robot.yaml)
     y: float = 0.0
     z: float = 0.18
     pitch: float = 0.0                     # + = down
