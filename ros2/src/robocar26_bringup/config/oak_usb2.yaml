@@ -1,0 +1,39 @@
+# OAK-D Pro W on USB 2 (until the USB 3 cable): same topics and sizes as oak.yaml, but 15 fps and the
+# color sent as MJPEG, so it fits ~35 MB/s.   ./robocar26.sh car usb:=2
+/oak:
+  ros__parameters:
+    camera:
+      i_pipeline_type: RGBD
+      i_nn_type: none
+      i_enable_imu: true
+      i_enable_ir: true
+      i_laser_dot_brightness: 600
+      i_floodlight_brightness: 0
+    rgb:
+      i_resolution: '800P'
+      i_set_isp_scale: true
+      i_isp_num: 1
+      i_isp_den: 2
+      i_width: 640
+      i_height: 400
+      i_fps: 15.0
+      i_low_bandwidth: true
+    left:
+      i_resolution: '400P'
+      i_fps: 15.0
+    right:
+      i_resolution: '400P'
+      i_fps: 15.0
+    stereo:
+      i_low_bandwidth: false
+      i_align_depth: true
+      i_width: 640
+      i_height: 400
+      i_subpixel: true
+      i_lr_check: true
+      i_depth_preset: HIGH_DENSITY
+      i_extended_disp: false
+    imu:
+      i_gyro_freq: 400
+      i_acc_freq: 400
+      i_message_type: IMU

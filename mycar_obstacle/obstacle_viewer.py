@@ -2,7 +2,8 @@
 Live obstacle view in a window, on your laptop, while the car drives.
 
 Shows what the car's obstacle code sees, live from the car (manage.py drive with OBSTACLE_AVOID = True):
-  left:   camera view with masks (orange = obstacle, red = person, gray = track), boxes,
+  left:   color camera view with see-through masks (orange = obstacle, red = person; track: gray,
+          green with the ROS 2 car stack, which also labels each mask with its class and score), boxes,
           distance from the front bumper (m and inches), red box = in the car's path,
           green ticks = the car's path width 1 m and 2 m ahead, the car's decision at the top
   right:  stereo depth (warm = near, cool = far, black = no depth)

@@ -1,0 +1,59 @@
+# Logitech F710 in X mode (switch on the back at X). The joy node (SDL) numbers it like an Xbox pad:
+#   axes:    0 left stick X, 1 left stick Y, 2 right stick X, 3 right stick Y, 4 LT, 5 RT   (left/up = +)
+#   buttons: 0 A, 1 B, 2 X, 3 Y, 4 BACK, 5 LOGITECH, 6 START, 7 left stick, 8 right stick, 9 LB, 10 RB
+# Check with: ./robocar26.sh ros2 topic echo /joy
+joy:
+  ros__parameters:
+    device_id: 0
+    deadzone: 0.05
+    autorepeat_rate: 20.0
+    coalesce_interval: 0.01
+
+joy_teleop:
+  ros__parameters:
+    drive:                                  # hold LB, left stick up/down = speed, right stick = steering
+      type: topic
+      interface_type: ackermann_msgs/msg/AckermannDriveStamped
+      topic_name: drive_teleop
+      deadman_buttons: [9]
+      axis_mappings:
+        drive-speed:
+          axis: 1
+          scale: 1.0                        # m/s at full stick (the drive gate caps it anyway)
+          offset: 0.0
+        drive-steering_angle:
+          axis: 2
+          scale: 0.33                       # rad at full stick (+ = left)
+          offset: 0.0
+    stop:                                   # B = e-stop (stays stopped)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [1]
+      message_value:
+        data:
+          value: true
+    resume:                                 # START = release the e-stop
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [6]
+      message_value:
+        data:
+          value: false
+    autonomy_on:                            # A = the planner drives (gamepad LB still overrides it)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: autonomy/enable
+      deadman_buttons: [0]
+      message_value:
+        data:
+          value: true
+    autonomy_off:                           # X = the planner stops driving
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: autonomy/enable
+      deadman_buttons: [2]
+      message_value:
+        data:
+          value: false

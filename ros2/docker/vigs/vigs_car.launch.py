@@ -1,0 +1,42 @@
+"""VIGS-Fusion on the car (its own container, robocar26-vigs; started by ./robocar26.sh vigs).
+Needs the car's stack running (camera + IMU + TF): ./robocar26.sh car ...
+Memory: GPU buffers are reserved at start for max_gaussians (patch_vigs.py); the container is capped at 2.2 GB.
+Splats: /data/splats/vigs/latest.ply (every save_every_s and at stop) and lap_N.ply at each lap (lap recorder).
+Status: /vigs/status (JSON). Its pose (/vigs/odom, frame vigs_map) is not used for driving.
+"""
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    arg = LaunchConfiguration
+    return LaunchDescription([
+        DeclareLaunchArgument("max_gaussians", default_value="1500000"),
+        DeclareLaunchArgument("tile_reserve", default_value="8", description="tile entries reserved per Gaussian (sims peaked at 1.2; 12 B each)"),
+        DeclareLaunchArgument("max_keyframes", default_value="150"),
+        DeclareLaunchArgument("save_dir", default_value="/data/splats/vigs"),
+        DeclareLaunchArgument("roi", default_value="true", description="trim to the track area (patch_vigs.py 8)"),
+        DeclareLaunchArgument("roi_radius", default_value="3.0", description="m sideways from where the car drove"),
+        Node(package="vigs_fusion", executable="gaussian_splatting_slam_node", name="vigs", output="screen",
+             remappings=[("image_color", "/oak/rgb/image_raw"), ("image_depth", "/oak/stereo/image_raw"),
+                         ("camera_info", "/oak/rgb/camera_info"), ("imu_preint", "/oak/imu/data"), ("imu", "/oak/imu/data"),
+                         ("odom", "/vigs/odom"), ("odom_imu", "/vigs/odom_imu"),
+                         ("class_mask", "/oak/nn/classes")],
+             parameters=[{
+                 "max_gaussians": arg("max_gaussians"), "tile_reserve": arg("tile_reserve"),
+                 "max_keyframes": arg("max_keyframes"), "save_dir": arg("save_dir"), "save_every_s": 120.0,
+                 "roi_enabled": arg("roi"), "roi_radius": arg("roi_radius"), "roi_lookahead": 6.0,
+                 "roi_z_min": -0.6, "roi_z_max": 2.3, "roi_max_scale": 0.3,
+                 "person_dilate_px": 9, "obstacle_edge_px": 3,
+                 "color_transport": "raw", "depth_transport": "raw",
+                 "world_frame_id": "vigs_map", "downsample": True, "viewer": False, "use_sim_time": False,
+                 # OAK-D Pro W IMU (BMI270), datasheet-level noise
+                 "acc_n": 0.1, "gyr_n": 0.005, "acc_w": 0.002, "gyr_w": 4.0e-5,
+                 # as in VIGS-Fusion's own launch
+                 "pose_iterations": 12, "update_iterations": 8, "eta_pose": 1.e-5, "eta_update": 0.5e-3,
+                 "gauss_init_size_px": 3, "nb_pyr_levels": 3, "covisibility_threshold": 0.85, "optimizer": "adam",
+                 "w_depth": 1.0, "w_dist": 0.1, "pose_estimation_method": "WarpingMultipleRendering",
+             }]),
+    ])

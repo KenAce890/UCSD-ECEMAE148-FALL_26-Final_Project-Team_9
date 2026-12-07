@@ -12,6 +12,7 @@ OAK-D Pro W camera (OAK-D Lite also works) and Logitech F710 gamepad.
 | `mycar_cv/` | Follows the yellow center line with OpenCV (no training) | `python manage.py drive`, then Start |
 | `mycar_claude/` | Claude drives in short, self-expiring steps; or, with `--model`, the CNN drives and Claude supervises (go/stop/speed) | `python manage.py drive [--model ../mycar/models/mypilot.tflite --type tflite_linear]`, then Start; Claude uses `claude_drive.py` |
 | `mycar_obstacle/` | Jetson Nano + OAK-D Pro W car (`~/robocar/mycar_prow` copy) plus obstacle avoidance: an obstacle model and stereo depth on the camera; steers around, slows, stops and backs up for obstacles in the path (see its README) | `python manage.py drive [--model models/prow.tflite --type tflite_linear]` |
+| `ros2/` | New ROS 2 stack for the Jetson car, built feature by feature (all 8 features built and tested in simulation + on the bench: safety gate, OAK camera with the obstacle model, obstacle limits, EKF, RTAB-Map SLAM, line costmap, MPC planner, lap-by-lap splat data; not yet driven autonomously on the real car; see its README) | on the Jetson: `cd ~/t7/ros2_ws && ./robocar26.sh car usb:=2` |
 
 Notes:
 - `my_joystick.py` maps the F710 in DirectInput (D) mode (`CONTROLLER_TYPE = 'custom'`).

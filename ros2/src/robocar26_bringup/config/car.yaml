@@ -1,0 +1,61 @@
+# robocar26 driving base. Values marked CALIBRATE are first guesses: see ros2/README.md "Calibrate".
+# Car: 11 x 19 in, VESC on USB (same one DonkeyCar used).
+
+vesc_driver_node:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-STMicroelectronics_ChibiOS_RT_Virtual_COM_Port_304-if00
+    servo_min: 0.10            # DonkeyCar range: 0.5 ± 0.4 (STEERING_SCALE 0.5 x JOYSTICK 0.8)
+    servo_max: 0.90
+    speed_min: -8000.0         # ERPM hard limit in the driver (about ±1.7 m/s at the guessed gain)
+    speed_max: 8000.0
+    brake_min: -20000.0
+    brake_max: 200000.0
+    current_min: 0.0
+    current_max: 100.0
+    duty_cycle_min: 0.0
+    duty_cycle_max: 0.0
+    position_min: 0.0
+    position_max: 0.0
+
+# speed (m/s) -> motor ERPM, and steering angle (rad, + = left) -> servo (0..1)
+ackermann_to_vesc_node:
+  ros__parameters:
+    speed_to_erpm_gain: 4614.0          # CALIBRATE: calibrate_speed
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: -1.2135   # CALIBRATE: full-lock circle; negative = + angle (left) lowers the servo
+    steering_angle_to_servo_offset: 0.5     # CALIBRATE: straight-line trim (DonkeyCar VESC_STEERING_OFFSET 0.5)
+
+# wheel odometry from the VESC (must use the SAME four numbers as above)
+vesc_to_odom_node:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    speed_to_erpm_gain: 4614.0
+    speed_to_erpm_offset: 0.0
+    use_servo_cmd_to_calc_angular_velocity: true
+    steering_angle_to_servo_gain: -1.2135
+    steering_angle_to_servo_offset: 0.5
+    wheelbase: 0.33                     # CALIBRATE: measure front axle to rear axle, meters
+    publish_tf: false                   # the EKF (robocar26_localization) publishes odom -> base_link
+
+# who may drive: the higher priority wins while it keeps sending
+ackermann_mux:
+  ros__parameters:
+    topics:
+      teleop:
+        topic: drive_teleop             # gamepad, only while LB is held
+        timeout: 0.2
+        priority: 100
+      auto:
+        topic: drive_auto               # autopilot / MPC
+        timeout: 0.2
+        priority: 50
+
+drive_gate:
+  ros__parameters:
+    max_speed: 1.0       # m/s forward, hard cap for everything
+    max_reverse: 0.5     # m/s backward
+    max_steer: 0.33      # rad (19 deg), the servo range above
+    cmd_timeout: 0.25    # s without commands -> stop
+    limit_timeout: 0.5
+    rate: 50.0

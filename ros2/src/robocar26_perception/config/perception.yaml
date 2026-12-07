@@ -1,0 +1,34 @@
+# Camera node and obstacle node settings. Distances are from the front bumper.
+oak:
+  ros__parameters:
+    ir_dots: 0.5                 # IR dot projector 0..1: stereo texture on a plain floor
+    # IMU axes -> color camera (optical) frame, row-major 3x3; measured by tests/imu_axes.py (this OAK has no IMU
+    # calibration stored). All zeros = not measured yet. Needed by VIGS-Fusion (camera + IMU fusion).
+    imu_to_camera: [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+    max_exposure_us: 4000        # auto-exposure cap: sharp frames while moving (DonkeyCar used the same)
+    blob: /data/models/robocar26_yolo11n_seg_256x416.blob    # = ~/t7/models on the Jetson
+    nn: true
+    conf_near: 0.25              # confidence for objects low in the frame (close)
+    conf_far: 0.45
+    near_row: 0.62
+
+obstacle_node:
+  ros__parameters:
+    slow_m: 0.46                 # obstacles: slow from 1.5 ft
+    stop_m: 0.155                # stop at 6 in
+    person_slow_m: 0.61          # people: slow from 2 ft
+    person_stop_m: 0.305         # stop at 1 ft
+    person_zone_m: 0.9           # people count this far to either side of the car's middle, not only straight ahead
+    person_hold_s: 1.5           # remember a person this long when the model misses them for a few frames
+    lookahead_m: 1.5
+    path_margin_m: 0.05          # path = car width + this on each side, bent by the current steering
+    decel: 1.0                   # m/s² braking the car surely has (speed limit = what stops in the room left)
+    creep_speed: 0.15            # m/s just before the stop distance
+    slow_speed: 0.4              # m/s at the slow distance
+    min_obstacle_height_m: 0.04  # depth guard: points this high above the fitted floor count
+    max_obstacle_height_m: 0.60
+    guard_min_points: 12
+    nn_timeout: 0.5
+    latency_s: 0.12              # distances count minus speed x (depth frame age + this: gate + motor reacting)
+    view_port: 8890              # live view for obstacle_viewer.py (0 = off)
+    view_hz: 10.0

@@ -1,0 +1,69 @@
+# robot_localization EKF: where the car is (x, y, heading) and how it moves, in the odom frame.
+# Model: the EKF's own 3D motion model with two_d_mode (flat floor). Inputs come from ekf_inputs.
+# Visual SLAM (feature 5) adds the map -> odom correction; this filter stays smooth and local.
+ekf_filter_node:
+  ros__parameters:
+    frequency: 50.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    publish_tf: true                  # odom -> base_link (vesc_to_odom no longer publishes it)
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: odom
+    # visual odometry arrives ~150 ms late (it takes ~65 ms per frame on one CPU core): keep 0.4 s of history
+    # and re-run the filter from that measurement's time, instead of dropping it as "older than the last update"
+    smooth_lagged_data: true
+    history_length: 0.4
+
+    # wheels: forward speed, sideways speed (= 0), turn rate from steering (rough)
+    odom0: /wheel/odom
+    #             x      y      z      roll   pitch  yaw
+    #             vx     vy     vz     vroll  vpitch vyaw
+    #             ax     ay     az
+    odom0_config: [false, false, false, false, false, false,
+                   true,  true,  false, false, false, true,
+                   false, false, false]
+    odom0_queue_size: 5
+
+    # visual odometry (feature 5, cleaned by ekf_inputs): forward/sideways speed and turn rate seen by the camera;
+    # catches wheel slip. Lost frames are dropped, so the EKF carries on with wheels + gyro.
+    odom1: /vo/odom
+    odom1_config: [false, false, false, false, false, false,
+                   true,  true,  false, false, false, true,
+                   false, false, false]
+    odom1_queue_size: 5
+    odom1_twist_rejection_threshold: 6.0   # ignore a speed that disagrees wildly with the others (bad match)
+
+    # camera gyro: turn rate (precise)
+    imu0: /imu/yaw
+    imu0_config: [false, false, false, false, false, false,
+                  false, false, false, false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+
+    # how much the car's motion can change between updates (x y z roll pitch yaw vx vy vz vroll vpitch vyaw ax ay az)
+    process_noise_covariance: [0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.0,
+                               0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1]
+
+ekf_inputs:
+  ros__parameters:
+    gyro_std: 0.01          # rad/s, set from the measured noise if needed
+    still_speed: 0.02
+    still_time: 1.0
+    calib_samples: 100
+    bias_rate: 0.005
+    vo_max_speed: 3.0       # m/s: faster visual odometry is a bad match, dropped

@@ -1,0 +1,60 @@
+# Feature 5: visual SLAM with RTAB-Map (RGB-D: color + aligned depth from the OAK), all on the Jetson CPU.
+#   rgbd_sync      pairs color + depth + calibration           -> /slam/rgbd_image
+#   rgbd_odometry  visual odometry (frame to map of features)  -> /slam/odom  (ekf_inputs cleans it -> /vo/odom -> EKF)
+#   rtabmap        keyframe graph + loop closure (recognises places it has seen, e.g. each new lap)
+#                  -> TF map -> odom (the correction of the EKF's drift), /slam/map (2D grid from depth), /slam/info
+# The EKF (odom -> base_link) stays the smooth pose for control; SLAM only moves the map frame.
+/slam/rgbd_sync:
+  ros__parameters:
+    approx_sync: false             # oak_node gives each depth frame its color frame's timestamp (exact pairs)
+    qos: 2                         # camera topics are best effort (sensor data)
+    qos_camera_info: 2
+    topic_queue_size: 5
+    sync_queue_size: 5
+
+/slam/rgbd_odometry:
+  ros__parameters:
+    frame_id: base_link
+    odom_frame_id: vo              # its own frame; it publishes no TF (the EKF owns odom -> base_link)
+    publish_tf: false
+    subscribe_rgbd: true
+    guess_frame_id: odom           # start each match from the EKF's motion (wheels + gyro)
+    wait_for_transform: 0.1
+    publish_null_when_lost: true
+    Odom/Strategy: "0"             # frame-to-map
+    Odom/ResetCountdown: "1"       # lost -> restart right away (the EKF carries on meanwhile)
+    Reg/Force3DoF: "true"          # car on a flat floor: x, y, yaw only
+    Vis/MaxFeatures: "600"
+    Vis/MinInliers: "15"
+    OdomF2M/MaxSize: "1500"
+    Odom/ImageDecimation: "1"
+
+/slam/rtabmap:
+  ros__parameters:
+    frame_id: base_link
+    odom_frame_id: odom            # uses the EKF's TF as odometry
+    map_frame_id: map
+    publish_tf: true               # map -> odom
+    subscribe_rgbd: true
+    subscribe_depth: false
+    subscribe_rgb: false
+    subscribe_odom_info: false
+    approx_sync: false
+    wait_for_transform: 0.2
+    tf_delay: 0.05
+    database_path: /data/maps/rtabmap.db
+    Reg/Force3DoF: "true"
+    Rtabmap/DetectionRate: "2"     # add up to 2 keyframes per second
+    RGBD/LinearUpdate: "0.10"      # ... when the car moved 10 cm
+    RGBD/AngularUpdate: "0.10"     # ... or turned 6°
+    RGBD/ProximityBySpace: "true"
+    RGBD/OptimizeMaxError: "3.0"   # reject loop closures that bend the graph too much
+    Mem/STMSize: "30"
+    Kp/MaxFeatures: "400"
+    Vis/MinInliers: "15"
+    Grid/Sensor: "1"               # 2D grid from depth
+    Grid/RangeMax: "3.0"
+    Grid/CellSize: "0.05"
+    Grid/MaxGroundHeight: "0.04"
+    Grid/MaxObstacleHeight: "0.6"
+    Grid/RayTracing: "true"

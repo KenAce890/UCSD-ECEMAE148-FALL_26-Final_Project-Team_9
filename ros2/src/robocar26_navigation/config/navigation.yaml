@@ -1,0 +1,55 @@
+# Feature 6 (costmap) and feature 7 (planner) settings.
+costmap_node:
+  ros__parameters:
+    size_m: 8.0                  # rolling window around the car
+    resolution: 0.05
+    rate: 10.0                   # camera frames used per second (max)
+    max_range_m: 3.0             # floor farther than this from the bumper isn't mapped
+    margin_m: 0.10               # car center keeps half the car width + this from walls / obstacles (0.05 clipped
+                                 # a cone in the courtyard sim: the 48 cm car's corners swing wider when it swerves)
+    cost_decay_m: 0.25
+    line_v_min: 120              # white line: brightness (HSV V) at least this ...
+    line_v_above_track: 50       # ... and this much brighter than the floor around it (line_local_px window):
+    line_local_px: 31            #     works under uneven light (lamp pools at night); 0 = vs the whole track instead
+    line_s_max: 50               # ... and not colorful (HSV S at most this)
+    line_min_length_px: 20       # ... and part of a stroke at least this long in the 320 px image
+    line_min_length_m: 0.3       # ... and on the floor (solid lines; grain near the bumper is short)
+    line_max_width_m: 0.10       # ... and not wider than this on the floor (tape ~5 cm; lamp glare is a wide blob)
+    line_white_balance: true     # color-correct on the gray track first (warm/cold lamps tint white lines)
+    track_mask_dilate_px: 10     # lines are looked for near the model's racetrack mask (320 px wide image)
+    offtrack_cost: 70
+    image_width: 320
+    line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving
+    prior_map: false             # true: start with the saved lines as walls
+    save_every_s: 15.0
+    view_port: 8891              # live view in a browser: http://<car>:8891 (0 = off)
+
+planner:
+  ros__parameters:
+    enabled: false               # on with /autonomy/enable true (gamepad A)
+    max_speed: 0.8               # m/s (drive_gate caps at 1.0 anyway)
+    person_wait_m: 1.0           # a person this close near the path (obstacle node, person_zone_m): stop and wait
+    explore_speed: 0.4           # while no track lines are seen ahead
+    narrow_speed: 0.35
+    max_lateral_accel: 1.5       # m/s² in curves
+    decel: 1.0
+    horizon_steps: 25            # MPC: 25 steps of 0.1 m = 2.5 m ahead
+    step_m: 0.1
+    scan_half_width_m: 1.2
+    track_width_m: 0.9           # first guess, learned from the lines
+    center_lookahead_m: 0.6
+    keep_from_edge_m: 0.08
+    steer_rate: 2.5              # rad/s servo speed (MPC steering-change limit)
+    rate: 20.0
+    stop_m: 0.155                # same as the obstacle node: 6 in
+    slow_m: 0.46                 # back up until the obstacle is 1.5 ft away
+    backup_speed: 0.25
+    backup_max_s: 4.0
+    backup_steer: 0.25
+    stuck_s: 0.8
+    costmap_timeout: 0.6
+    lines_lost_stop_s: 1.5       # no track line seen ahead this long -> reverse along own path until seen again
+    retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
+    retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
+    nogo_radius_m: 0.15          # where it drove off with no lines in view: marked blocked (EKF position) ...
+    nogo_keep_s: 900.0           # ... for 15 min, so it doesn't take that way again
