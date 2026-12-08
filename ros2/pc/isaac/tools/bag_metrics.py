@@ -14,9 +14,9 @@ FULL_LOCK = 0.29                              # |steer| at or above this = full 
 TIGHT_R = 1.2                                 # turns tighter than this radius (m) count as "tight"
 
 def load(bag):
-    d = {k: [] for k in ("cmd", "odom", "state", "en", "vesc", "motor_cmd")}
+    d = {k: [] for k in ("cmd", "odom", "state", "en", "vesc", "motor_cmd", "truth")}
     with AnyReader([Path(bag)], default_typestore=get_typestore(Stores.ROS2_JAZZY)) as r:
-        want = {"/ackermann_cmd", "/odometry/filtered", "/planner/state", "/autonomy/enable", "/sensors/core", "/commands/motor/speed"}
+        want = {"/ackermann_cmd", "/odometry/filtered", "/planner/state", "/autonomy/enable", "/sensors/core", "/commands/motor/speed", "/sim/ground_truth"}
         cons = [c for c in r.connections if c.topic in want]
         for c, t, raw in r.messages(connections=cons):
             m = r.deserialize(raw, c.msgtype); t = t * 1e-9
@@ -25,6 +25,8 @@ def load(bag):
                 q = m.pose.pose.orientation
                 d["odom"].append((t, m.pose.pose.position.x, m.pose.pose.position.y, 2 * np.arctan2(q.z, q.w),
                                   m.twist.twist.linear.x, m.twist.twist.angular.z))
+            elif c.topic == "/sim/ground_truth":
+                d["truth"].append((t, m.pose.pose.position.x, m.pose.pose.position.y, m.twist.twist.linear.x, m.twist.twist.angular.z))
             elif c.topic == "/planner/state": d["state"].append((t, json.loads(m.data)))
             elif c.topic == "/autonomy/enable": d["en"].append((t, m.data))
             elif c.topic == "/sensors/core": d["vesc"].append((t, m.state.speed))
@@ -71,6 +73,20 @@ def metrics(name, d, out):
     if st:
         R["why"] = dict(Counter(s.get("why", "")[:40] for _, s in st).most_common(8))
         R["modes"] = dict(Counter(s.get("mode", "") for _, s in st))
+        # obstacle stops: the planner going into a stop/back-up for something in the way (person, blocked, stuck)
+        stops, last = [], -1e9
+        for t_, s_ in st:
+            w = s_.get("why", "")
+            if w.startswith(("person", "blocked", "stuck")) and t_ - last > 1.0:
+                if not stops or t_ - stops[-1] > 3.0: stops.append(t_)
+            if w.startswith(("person", "blocked", "stuck")): last = t_
+        R["obstacle_stops"] = len(stops)
+    if len(d["truth"]) > 10:                                           # sim only: the true path
+        tr = np.array(d["truth"]); t, x, y, vx, wz = tr.T
+        ok = vx > 0.12
+        rad = np.where(ok & (np.abs(wz) > 1e-3), np.abs(vx / np.where(np.abs(wz) > 1e-3, wz, 1)), np.inf)
+        R["true_min_turn_radius_m"] = float(np.percentile(rad[ok], 1)) if ok.sum() > 20 else None
+        R["true_path_len_m"] = float(np.sum(np.hypot(np.diff(x), np.diff(y))))
     if d["vesc"] and d["motor_cmd"]:                                   # stall: commanded vs measured motor speed
         vt = np.array(d["vesc"]); mc = np.array(d["motor_cmd"])
         meas = np.interp(mc[:, 0] + 0.3, vt[:, 0], vt[:, 1])            # measured 0.3 s later

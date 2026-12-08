@@ -131,7 +131,7 @@ from ackermann_msgs.msg import AckermannDriveStamped
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import CameraInfo, Image, Imu
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from tf2_msgs.msg import TFMessage
 
 ctx = omni.usd.get_context()
@@ -277,6 +277,8 @@ def on_cmd(m):
     with lock:
         cmd["v"], cmd["steer"], cmd["t"] = float(m.drive.speed), float(m.drive.steering_angle), time.monotonic()
 node.create_subscription(AckermannDriveStamped, "ackermann_cmd", on_cmd, 10)
+quit_req = threading.Event()   # /sim/shutdown (true): close cleanly, for scripted runs (run_setting.sh)
+node.create_subscription(Bool, "sim/shutdown", lambda m: quit_req.set() if m.data else None, 10)
 
 def caminfo(stamp):
     i = CameraInfo(); i.header.stamp, i.header.frame_id = stamp, RGB_FRAME
@@ -364,7 +366,7 @@ if a.step_mode == "play":
     import omni.timeline; carb.settings.get_settings().set("/omni/replicator/captureOnPlay", True); omni.timeline.get_timeline_interface().play()
 if a.save_frames: os.makedirs(a.save_frames, exist_ok=True)
 try:
-    while app.is_running():
+    while app.is_running() and not quit_req.is_set():
         tf0 = time.monotonic()
         place_car()
         if people:
