@@ -32,6 +32,10 @@ class EkfInputs(Node):
         self.still_speed = self.declare_parameter("still_speed", 0.02).value      # m/s
         self.still_time = self.declare_parameter("still_time", 1.0).value         # s stopped before re-measuring
         self.calib_samples = int(self.declare_parameter("calib_samples", 100).value)
+        # the camera IMU sends ~200-400 samples/s; the EKF (30 Hz, replaying its history for each late input) spent
+        # ~13 % of the Nano on them (bench test 2026-12-07). Turn rate averaged and sent at this rate instead.
+        self.imu_out_hz = self.declare_parameter("imu_out_hz", 50.0).value
+        self._acc_rate, self._acc_n, self._last_out = 0.0, 0, None
         self.bias_rate = self.declare_parameter("bias_rate", 0.005).value         # how fast the bias follows when stopped
         self.vo_max_speed = self.declare_parameter("vo_max_speed", 3.0).value
         # speed from the visual odometry's own poses (stamps), not its twist: cuVSLAM's twist reads ~10% low
@@ -152,6 +156,15 @@ class EkfInputs(Node):
                 self.up = (1 - k) * self.up + k * a / n
                 self.up /= np.linalg.norm(self.up)
         yaw_rate = float(np.dot(self.up, g - self.bias))
+        self._acc_rate += yaw_rate
+        self._acc_n += 1
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if self.imu_out_hz > 0 and self._last_out is not None and t - self._last_out < 1.0 / self.imu_out_hz \
+                and t >= self._last_out:
+            return
+        self._last_out = t
+        yaw_rate = self._acc_rate / self._acc_n          # average since the last one sent
+        self._acc_rate, self._acc_n = 0.0, 0
         out = Imu()
         out.header.stamp = msg.header.stamp
         out.header.frame_id = "base_link"

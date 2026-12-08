@@ -88,6 +88,11 @@ class ObstacleNode(Node):
         self.person_seen = None                           # (time, bumper distance)
         self.view_port = P("view_port", 8890)
         self.view_hz = P("view_hz", 10.0)
+        # depth frames used per second (the camera sends 30): at 15 the speed limit is still 4x fresher than its
+        # 0.5 s timeout; at 30 this node took ~15 % of the Nano (bench test 2026-12-07)
+        self.max_rate = P("max_rate_hz", 15.0)
+        self.last_depth_t = 0.0
+        self.dets_t = 0.0                       # last /dets request (obstacle_viewer.py): view info is kept while < 3 s
 
         geo = yaml.safe_load(open(os.path.join(get_package_share_directory("robocar26_bringup"), "config", "robot.yaml")))
         car = yaml.safe_load(open(os.path.join(get_package_share_directory("robocar26_bringup"), "config", "car.yaml")))
@@ -185,8 +190,12 @@ class ObstacleNode(Node):
             return
         depth = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.width)
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.depths.append((stamp, depth))             # every frame: the model's results pair with these (< 0.1 s)
+        now = time.monotonic()
+        if self.max_rate > 0 and now - self.last_depth_t < 0.9 / self.max_rate:
+            return                                      # the point processing below only max_rate times a second
+        self.last_depth_t = now
         self.age = min(0.5, max(0.0, self.get_clock().now().nanoseconds * 1e-9 - stamp))
-        self.depths.append((stamp, depth))
         s = max(1, msg.width // 160)                     # ~160x100 points
         d = depth[::s, ::s]
         vs, us = np.nonzero((d > 100) & (d < 4000))
@@ -398,6 +407,8 @@ class ObstacleNode(Node):
         now = time.monotonic()
         if not self.view_port or now - self.view_t < 1.0 / self.view_hz:
             return
+        if self.viewers <= 0 and now - self.dets_t > 3.0:     # nobody watching: don't draw (saves CPU while driving)
+            return
         self.view_t = now
         dcol = cv2.applyColorMap(cv2.convertScaleAbs(cv2.resize(depth, (NN_W, NN_H), interpolation=cv2.INTER_NEAREST),
                                                      alpha=255 / 3000.0), cv2.COLORMAP_TURBO)
@@ -454,6 +465,7 @@ class ObstacleNode(Node):
 
             def do_GET(self):
                 if self.path.startswith("/dets"):
+                    node.dets_t = time.monotonic()
                     body = json.dumps(node.view["info"]).encode()
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")

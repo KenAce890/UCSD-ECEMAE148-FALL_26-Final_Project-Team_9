@@ -113,6 +113,7 @@ class CostmapNode(Node):
         self.view_port = P("view_port", 8891)
         self.view = {"jpg": None, "seq": 0}
         self.view_t = 0.0
+        self.viewers = 0                # live view clients: the view is only drawn while > 0
         self.hit = {"walls": 1.0, "obstacles": 1.0, "offtrack": 0.5}
         self.miss = {"walls": -0.4, "obstacles": -0.6, "offtrack": -0.5}
         self.clamp = {"walls": (-2.0, 3.5), "obstacles": (-2.0, 3.0), "offtrack": (-2.0, 2.0)}
@@ -273,7 +274,7 @@ class CostmapNode(Node):
         G.layers["seen"].ravel()[oh] = 1.0
         self.update_line_map(P[line], P[floor & ~line], stamp)
         cost = self.publish(stamp)
-        if self.view_port and time.monotonic() - self.view_t > 0.2:
+        if self.view_port and self.viewers > 0 and time.monotonic() - self.view_t > 0.2:   # only while watched
             self.view_t = time.monotonic()
             try:
                 self.update_view(small, line, track, cost, tw, Rw)
@@ -410,6 +411,8 @@ class CostmapNode(Node):
                 self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
                 self.end_headers()
                 seq = -1
+                with node.view_cv:
+                    node.viewers += 1
                 try:
                     while True:
                         with node.view_cv:
@@ -420,6 +423,9 @@ class CostmapNode(Node):
                                              + b"\r\n\r\n" + jpg + b"\r\n")
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+                finally:
+                    with node.view_cv:
+                        node.viewers -= 1
 
         srv = http.server.ThreadingHTTPServer(("0.0.0.0", self.view_port), H)
         srv.daemon_threads = True
