@@ -33,7 +33,7 @@ from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.serialization import deserialize_message
-from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import String
@@ -150,7 +150,10 @@ class CostmapNode(Node):
         TransformListener(self.tf, self)
         self.create_subscription(CameraInfo, "oak/rgb/camera_info", self.on_info, qos_profile_sensor_data)
         # images as raw bytes: only the frames used (rate per second) get decoded
-        self.create_subscription(Image, "oak/rgb/image_raw", self.on_color, qos_profile_sensor_data, raw=True)
+        # queue of 1: each tick takes the NEWEST frame. With the default 5 the frames queued while a tick ran
+        # (~150 ms) made the costmap 0.4-0.7 s old and the planner (costmap_timeout 0.6 s) refused to drive.
+        newest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.create_subscription(Image, "oak/rgb/image_raw", self.on_color, newest, raw=True)
         self.create_subscription(Image, "oak/stereo/image_raw", self.on_depth, qos_profile_sensor_data, raw=True)
         self.create_subscription(Detection2DArray, "oak/nn/detections", self.on_dets, 10)
         self.create_subscription(Image, "oak/nn/instances", self.on_inst, 10)
