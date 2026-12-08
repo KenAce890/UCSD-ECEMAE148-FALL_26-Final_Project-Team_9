@@ -50,6 +50,8 @@ ap.add_argument("--truth-tf", action="store_true")
 ap.add_argument("--rendermode", default="")
 ap.add_argument("--step-mode", choices=["orchestrator", "play"], default="play")
 ap.add_argument("--subframes", type=int, default=1, help="render subframes per camera frame (path tracing samples)")
+ap.add_argument("--people", nargs="*", default=[], help="animated people crossing the track: s[:side_m[:speed[:wait]]] each (people.py)")
+ap.add_argument("--people-style", default="rl", choices=["rl", "biped"])
 ap.add_argument("--max-frames", type=int, default=0, help="stop after this many camera frames (tests)")
 ap.add_argument("--save-frames", default="", help="folder: save every 30th camera frame (debug)")
 a, _ = ap.parse_known_args()
@@ -202,12 +204,15 @@ def gpu_frame():
 
 
 # ---------------- start pose ----------------
+def centerline():
+    cy = a.courtyard or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "courtyard.npz")
+    z = np.load(cy); A = json.load(open(a.courtyard_align))["courtyard_to_world"]
+    return (np.array(A["R"]) @ z["center"].T).T + np.array(A["t"])
+
 def start_pose():
     if a.start:
         x, y, yd = map(float, a.start.split(",")); return x, y, math.radians(yd)
-    cy = a.courtyard or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "courtyard.npz")
-    z = np.load(cy); A = json.load(open(a.courtyard_align))["courtyard_to_world"]
-    C = (np.array(A["R"]) @ z["center"].T).T + np.array(A["t"])
+    C = centerline()
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(C, axis=0).T))]
     i = int(np.searchsorted(s, a.start_s % s[-1])); j = min(i + 3, len(C) - 1)
     return float(C[i, 0]), float(C[i, 1]), math.atan2(C[j, 1] - C[i, 1], C[j, 0] - C[i, 0])
@@ -225,6 +230,14 @@ def place_car():
     op_r.Set(math.degrees(car["yaw"]))
 
 place_car()
+
+people = None
+if a.people:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import people as people_mod
+    people = people_mod.People(stage, a.people, centerline(), style=a.people_style)
+    print(f"people: {len(a.people)} crossing the track at s = {[float(p.split(':')[0]) for p in a.people]}")
+ppl_pos = []
 
 # ---------------- ROS ----------------
 rclpy.init()
@@ -345,13 +358,17 @@ threading.Thread(target=physics, daemon=True).start()
 for _ in range(10): app.update()
 frames, empty, t0, last_status = 0, 0, time.monotonic(), time.monotonic()
 tim = []
+t_ppl = t0
 if a.step_mode == "play":
+    if people: people.timeline_setup()
     import omni.timeline; carb.settings.get_settings().set("/omni/replicator/captureOnPlay", True); omni.timeline.get_timeline_interface().play()
 if a.save_frames: os.makedirs(a.save_frames, exist_ok=True)
 try:
     while app.is_running():
         tf0 = time.monotonic()
         place_car()
+        if people:
+            ppl_pos = people.update(tf0 - t0, tf0 - t_ppl); t_ppl = tf0
         T = [time.perf_counter()]
         if a.step_mode == "orchestrator": rep.orchestrator.step(rt_subframes=a.subframes, pause_timeline=False)
         else: app.update()
@@ -383,7 +400,8 @@ try:
             fps = frames / (time.monotonic() - t0)
             pub_status.publish(String(data=json.dumps({"fps": round(fps, 1), "v": round(car["v"], 3), "steer": round(car["steer"], 3),
                                                        "stalled": car["stalled"], "x": round(car["x"], 2), "y": round(car["y"], 2),
-                                                       "depth_valid_pct": round(100 * float((dmm > 0).mean()), 1)})))
+                                                       "depth_valid_pct": round(100 * float((dmm > 0).mean()), 1),
+                                                       "people": [[round(px, 2), round(py, 2), w] for px, py, w in ppl_pos]})))
             last_status = time.monotonic()
             if frames % 150 < 31: print(f"sim: {fps:.1f} fps [render, rgb+warp, depth+warp, publish ms: {np.round(np.mean(tim[-30:], 0), 1).tolist()}], car ({car['x']:.2f}, {car['y']:.2f}) v {car['v']:.2f} steer {car['steer']:.3f}", flush=True)
         time.sleep(max(0.0, 1.0 / a.fps - (time.monotonic() - tf0)))
