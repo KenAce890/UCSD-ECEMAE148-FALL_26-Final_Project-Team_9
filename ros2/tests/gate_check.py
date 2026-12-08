@@ -25,6 +25,14 @@ if _live:
 
 car = os.path.join(subprocess.check_output(["ros2", "pkg", "prefix", "robocar26_bringup"], text=True).strip(),
                    "share/robocar26_bringup/config/car.yaml")
+# the caps the gate really runs with (car.yaml changes while testing: 1.0 -> 0.2 -> 0.4 m/s): the checks follow them
+import yaml  # noqa: E402
+_g = yaml.safe_load(open(car))["drive_gate"]["ros__parameters"]
+VMAX, RMAX, SMAX, VMIN = float(_g["max_speed"]), float(_g["max_reverse"]), float(_g["max_steer"]), float(_g.get("min_speed", 0.0))
+V = round(VMAX, 3)                  # a speed the gate lets through as is
+VLIM = round(max(VMIN, 0.75 * VMAX), 3)   # an obstacle limit below it (the gate never limits below min_speed)
+VREV = round(min(0.3, RMAX), 3)
+print(f"caps from car.yaml: forward {VMAX} m/s, reverse {RMAX} m/s, steer {SMAX} rad, min speed {VMIN} m/s")
 procs = [
     subprocess.Popen(["ros2", "run", "ackermann_mux", "ackermann_mux", "--ros-args", "--params-file", car,
                       "-r", "ackermann_cmd:=ackermann_cmd_mux"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
@@ -81,14 +89,14 @@ try:
     check("nobody driving -> stop", n.last(), 0.0, 0.0)
     rate_n = len(n.out); n.wait(1.0); rate = len(n.out) - rate_n
     results.append(40 <= rate <= 60); print(f"{'PASS' if 40 <= rate <= 60 else 'FAIL'}  gate sends {rate} commands/s (want ~50)")
-    n.send(n.auto, 0.5, 0.1, 0.5); check("autopilot 0.5 m/s", n.last(), 0.5, 0.1)
-    n.send(n.auto, 5.0, 1.0, 0.5); check("autopilot 5 m/s, 1 rad -> capped", n.last(), 1.0, 0.33)
-    n.send(n.auto, -3.0, -1.0, 0.5); check("reverse 3 m/s -> capped", n.last(), -0.5, -0.33)
-    n.send(n.auto, 0.8, 0.0, 0.3, lambda: n.tele.publish(AckermannDriveStamped())); check("gamepad overrides autopilot", n.last(), 0.0, 0.0)
-    n.send(n.auto, 0.8, 0.0, 0.5, lambda: n.limit.publish(Float32(data=0.3))); check("obstacle speed limit 0.3", n.last(), 0.3, 0.0)
-    n.send(n.auto, 0.8, 0.0, 0.8); check("speed limit gone stale -> normal", n.last(), 0.8, 0.0)
-    n.estop.publish(Bool(data=True)); n.send(n.auto, 0.8, 0.2, 0.5); check("E-STOP", n.last(), 0.0, 0.2)
-    n.estop.publish(Bool(data=False)); n.send(n.auto, 0.8, 0.2, 0.5); check("e-stop released", n.last(), 0.8, 0.2)
+    n.send(n.auto, V, 0.1, 0.5); check(f"autopilot {V} m/s", n.last(), V, 0.1)
+    n.send(n.auto, 5.0, 1.0, 0.5); check("autopilot 5 m/s, 1 rad -> capped", n.last(), VMAX, SMAX)
+    n.send(n.auto, -3.0, -1.0, 0.5); check("reverse 3 m/s -> capped", n.last(), -RMAX, -SMAX)
+    n.send(n.auto, V, 0.0, 0.3, lambda: n.tele.publish(AckermannDriveStamped())); check("gamepad overrides autopilot", n.last(), 0.0, 0.0)
+    n.send(n.auto, V, 0.0, 0.5, lambda: n.limit.publish(Float32(data=VLIM))); check(f"obstacle speed limit {VLIM}", n.last(), VLIM, 0.0)
+    n.send(n.auto, V, 0.0, 0.8); check("speed limit gone stale -> normal", n.last(), V, 0.0)
+    n.estop.publish(Bool(data=True)); n.send(n.auto, V, 0.2, 0.5); check("E-STOP", n.last(), 0.0, 0.2)
+    n.estop.publish(Bool(data=False)); n.send(n.auto, V, 0.2, 0.5); check("e-stop released", n.last(), V, 0.2)
     t0 = time.monotonic(); n.wait(0.6)
     stopped = [o for o in n.out if o[0] > t0 and o[1] == 0.0]
     dt = stopped[0][0] - t0 if stopped else None
@@ -102,11 +110,11 @@ try:
     procs[1] = subprocess.Popen(["ros2", "run", "robocar26_bringup", "drive_gate", "--ros-args", "--params-file", car,
                                  "-p", "require_speed_limit:=true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     n.wait(3.0)
-    n.send(n.auto, 0.6, 0.1, 0.6); check("require limit: no obstacle check -> forward blocked", n.last(), 0.0, 0.1)
-    n.send(n.auto, -0.3, 0.0, 0.6); check("require limit: reverse still allowed", n.last(), -0.3, 0.0)
-    n.send(n.auto, 0.6, 0.0, 0.6, lambda: n.limit.publish(Float32(data=99.0))); check("require limit: clear (99) -> drives", n.last(), 0.6, 0.0)
-    n.send(n.auto, 0.6, 0.0, 0.6, lambda: n.limit.publish(Float32(data=0.0))); check("require limit: obstacle stop (0) -> stops", n.last(), 0.0, 0.0)
-    n.send(n.auto, 0.6, 0.0, 1.0); check("require limit: obstacle node goes silent -> blocked again", n.last(), 0.0, 0.0)
+    n.send(n.auto, V, 0.1, 0.6); check("require limit: no obstacle check -> forward blocked", n.last(), 0.0, 0.1)
+    n.send(n.auto, -VREV, 0.0, 0.6); check("require limit: reverse still allowed", n.last(), -VREV, 0.0)
+    n.send(n.auto, V, 0.0, 0.6, lambda: n.limit.publish(Float32(data=99.0))); check("require limit: clear (99) -> drives", n.last(), V, 0.0)
+    n.send(n.auto, V, 0.0, 0.6, lambda: n.limit.publish(Float32(data=0.0))); check("require limit: obstacle stop (0) -> stops", n.last(), 0.0, 0.0)
+    n.send(n.auto, V, 0.0, 1.0); check("require limit: obstacle node goes silent -> blocked again", n.last(), 0.0, 0.0)
 finally:
     for p in procs:
         p.terminate()
