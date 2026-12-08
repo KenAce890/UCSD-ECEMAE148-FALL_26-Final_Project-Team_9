@@ -1,0 +1,58 @@
+# RadioMaster Pocket (ExpressLRS) through crsf_joy (rc/joy). The F710 (joy.yaml) is unchanged and still works;
+# use one at a time. Set the radio's model mixer to this channel plan (EdgeTX: MDL -> Mixes):
+#   CH1 right stick left/right   steering          rc/joy axes[0]   (+ = right)
+#   CH2 right stick up/down      speed             rc/joy axes[1]   (+ = up)
+#   CH5 switch "MANUAL"          up = sticks drive  buttons[0] (up), [1] (down)
+#   CH6 switch "AUTO"            up = planner drives (it stops when switched down OR the radio link is lost)
+#                                                   buttons[2] (up), [3] (down)
+#   CH7 switch "E-STOP"          up = e-stop, down = resume   buttons[4] (up), [5] (down)
+# (buttons: 2*(channel-5) = switch up, 2*(channel-5)+1 = switch down.) Finalize the switches at the mapping session:
+# ./robocar26.sh ros2 topic echo /rc/joy  while flipping each switch.
+# Link lost (radio off / out of range / receiver failsafe): crsf_joy sends nothing -> manual and planner both stop.
+crsf_joy:
+  ros__parameters:
+    port: ""                 # set by the launch argument rc_port (e.g. /dev/serial/by-id/usb-Silicon_Labs_CP2102...)
+    baud: 420000
+    timeout_s: 0.25
+    max_rate_hz: 50.0
+
+joy_teleop_rc:
+  ros__parameters:
+    drive:                                  # MANUAL switch up: right stick drives
+      type: topic
+      interface_type: ackermann_msgs/msg/AckermannDriveStamped
+      topic_name: drive_teleop
+      deadman_buttons: [0]
+      axis_mappings:
+        drive-speed:
+          axis: 1
+          scale: 0.4                        # m/s at full stick = the drive gate's cap
+          offset: 0.0
+        drive-steering_angle:
+          axis: 0
+          scale: -0.300                     # rad; stick right (+) = steer right (-)
+          offset: 0.0
+    autonomy_hold:                          # AUTO switch up: the planner drives while frames keep coming (50/s)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: autonomy/enable
+      deadman_buttons: [2]
+      axis_mappings:
+        data:
+          value: true
+    stop:                                   # E-STOP switch up
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [4]
+      message_value:
+        data:
+          value: true
+    resume:                                 # E-STOP switch down (sent once when flipped down)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [5]
+      message_value:
+        data:
+          value: false

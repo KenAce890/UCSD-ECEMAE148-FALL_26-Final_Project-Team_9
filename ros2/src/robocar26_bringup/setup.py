@@ -17,5 +17,6 @@ setup(
     entry_points={"console_scripts": [
         f"drive_gate = {pkg}.drive_gate:main",
         f"calibrate_speed = {pkg}.calibrate_speed:main",
+        f"crsf_joy = {pkg}.crsf_joy:main",
     ]},
 )
