@@ -52,6 +52,8 @@ ap.add_argument("--step-mode", choices=["orchestrator", "play"], default="play")
 ap.add_argument("--subframes", type=int, default=1, help="render subframes per camera frame (path tracing samples)")
 ap.add_argument("--people", nargs="*", default=[], help="animated people crossing the track: s[:side_m[:speed[:wait]]] each (people.py)")
 ap.add_argument("--people-style", default="rl", choices=["rl", "biped"])
+ap.add_argument("--synth", type=int, default=0, help="write N synthetic training frames instead of running the car (synth.py)")
+ap.add_argument("--synth-out", default="C:/Users/cngam/isaac_assets/synth")
 ap.add_argument("--max-frames", type=int, default=0, help="stop after this many camera frames (tests)")
 ap.add_argument("--save-frames", default="", help="folder: save every 30th camera frame (debug)")
 a, _ = ap.parse_known_args()
@@ -365,6 +367,15 @@ if a.step_mode == "play":
     if people: people.timeline_setup()
     import omni.timeline; carb.settings.get_settings().set("/omni/replicator/captureOnPlay", True); omni.timeline.get_timeline_interface().play()
 if a.save_frames: os.makedirs(a.save_frames, exist_ok=True)
+if a.synth:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import synth
+    z_ = np.load(a.courtyard or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "courtyard.npz"))
+    stop.set()                                       # no physics thread: the generator places the car itself
+    synth.run(a.synth, a.synth_out, app=app, stage=stage, car=car, place_car=place_car, gpu_frame=gpu_frame, XN=XN,
+              W=W, H=H, cam_x=a.cam_x, cam_z=a.cam_z, cam_pitch=a.cam_pitch, centerline=centerline(),
+              half_width=float(z_["half_width"]), people=people)
+    ex.shutdown(timeout_sec=1.0); node.destroy_node(); rclpy.try_shutdown(); app.close(); sys.exit(0)
 try:
     while app.is_running() and not quit_req.is_set():
         tf0 = time.monotonic()
