@@ -49,7 +49,7 @@ planner:
     person_wait_m: 1.0           # a person this close near the path (obstacle node, person_zone_m): stop and wait
     explore_speed: 0.4           # while no track lines are seen ahead
     narrow_speed: 0.35
-    max_lateral_accel: 1.5       # m/s² in curves
+    max_lateral_accel: 0.12      # m/s² in curves (1.5 until 2026-12-08: never slowed at 0.4 m/s, took tight turns at full lock and lost the lines; 0.12 = 0.32 m/s at full lock, 0.4 above 1.35 m radius, like the manual lap)
     decel: 1.0
     horizon_steps: 25            # MPC: 25 steps of 0.1 m = 2.5 m ahead
     step_m: 0.1
