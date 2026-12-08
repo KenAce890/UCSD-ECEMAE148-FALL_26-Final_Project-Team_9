@@ -3,6 +3,7 @@
     ros2 launch robocar26_bringup base.launch.py            (gamepad on)
     ros2 launch robocar26_bringup base.launch.py joy:=false (no gamepad, e.g. autopilot tests)
     ... rc_port:=/dev/serial/by-id/<adapter>   also the RC radio (RadioMaster Pocket, ELRS receiver; config/rc.yaml)
+    ... ble:=true   also the RC radio over Bluetooth (Pocket in ELRS "BLE Joystick" mode; config/ble.yaml)
 """
 import os
 
@@ -20,6 +21,8 @@ def generate_launch_description():
     car = os.path.join(share, "config", "car.yaml")
     joy = os.path.join(share, "config", "joy.yaml")
     rc = os.path.join(share, "config", "rc.yaml")
+    ble = os.path.join(share, "config", "ble.yaml")
+    use_ble = IfCondition(LaunchConfiguration("ble"))
     use_joy = LaunchConfiguration("joy")
     rc_port = LaunchConfiguration("rc_port")
     use_rc = IfCondition(PythonExpression(["'", rc_port, "' != ''"]))
@@ -27,6 +30,8 @@ def generate_launch_description():
         DeclareLaunchArgument("joy", default_value="true", description="start the gamepad nodes"),
         DeclareLaunchArgument("rc_port", default_value="",
                               description="ELRS receiver's USB-serial port: also start the RC radio (empty = off)"),
+        DeclareLaunchArgument("ble", default_value="false",
+                              description="also the RC radio over Bluetooth (ELRS BLE Joystick, config/ble.yaml)"),
         DeclareLaunchArgument("require_speed_limit", default_value="false",
                               description="true when the obstacle node runs: no forward driving without it"),
         Node(package="vesc_driver", executable="vesc_driver_node", name="vesc_driver_node",
@@ -47,4 +52,8 @@ def generate_launch_description():
              condition=use_rc, output="screen"),
         Node(package="joy_teleop", executable="joy_teleop", name="joy_teleop_rc", parameters=[rc],
              remappings=[("joy", "rc/joy")], condition=use_rc, output="screen"),
+        Node(package="robocar26_bringup", executable="ble_joy", name="ble_joy", parameters=[ble],
+             condition=use_ble, output="screen"),
+        Node(package="joy_teleop", executable="joy_teleop", name="joy_teleop_ble", parameters=[ble],
+             remappings=[("joy", "rc/joy")], condition=use_ble, output="screen"),
     ])
