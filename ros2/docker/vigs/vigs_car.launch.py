@@ -26,6 +26,20 @@ def generate_launch_description():
         DeclareLaunchArgument("prefix", default_value="", description="debug wrapper, e.g. cuda-gdb ... --args"),
         DeclareLaunchArgument("roi", default_value="true", description="trim to the track area (patch_vigs.py 8)"),
         DeclareLaunchArgument("roi_radius", default_value="3.0", description="m sideways from where the car drove"),
+        # IMU noise VIGS assumes (continuous-time densities). Too small -> VIGS trusts the IMU over the camera and its
+        # velocity runs away (dataset 1 replay 2026-12-07: off by km within 8 s of driving at 0.005 gyro / 0.1 accel)
+        DeclareLaunchArgument("acc_n", default_value="0.1"), DeclareLaunchArgument("gyr_n", default_value="0.005"),
+        DeclareLaunchArgument("acc_w", default_value="0.002"), DeclareLaunchArgument("gyr_w", default_value="4.0e-5"),
+        DeclareLaunchArgument("pose_method", default_value="WarpingMultipleRendering",
+                              description="Full | WarpingSingleRendering | WarpingMultipleRendering"),
+        # Where the camera pose comes from (patch_vigs.py 14). VIGS's own tracking drifted even with the car parked.
+        DeclareLaunchArgument("pose_source", default_value="ekf",
+                              description="ekf (the car's EKF via TF) | ekf_refine (EKF leads, VIGS confirms/corrects) | vigs"),
+        DeclareLaunchArgument("refine_per_m", default_value="0.02",
+                              description="ekf_refine: m of correction per m driven since the last alignment"),
+        DeclareLaunchArgument("refine_deg_per_m", default_value="0.5", description="ekf_refine: degrees per m driven"),
+        DeclareLaunchArgument("refine_keyframes_only", default_value="true",
+                              description="ekf_refine: align only at new keyframes (skips VIGS's per-frame alignment)"),
         Node(package="vigs_fusion", executable="gaussian_splatting_slam_node", name="vigs", output="screen",
              prefix=arg("prefix"),
              remappings=[("image_color", "/oak/rgb/image_raw"), ("image_depth", "/oak/stereo/image_raw"),
@@ -41,10 +55,13 @@ def generate_launch_description():
                  "color_transport": "raw", "depth_transport": "raw",
                  "world_frame_id": "vigs_map", "downsample": True, "viewer": False, "use_sim_time": False,
                  # OAK-D Pro W IMU (BMI270), datasheet-level noise
-                 "acc_n": 0.1, "gyr_n": 0.005, "acc_w": 0.002, "gyr_w": 4.0e-5,
+                 "acc_n": arg("acc_n"), "gyr_n": arg("gyr_n"), "acc_w": arg("acc_w"), "gyr_w": arg("gyr_w"),
                  # as in VIGS-Fusion's own launch
                  "pose_iterations": 12, "update_iterations": 8, "eta_pose": 1.e-5, "eta_update": 0.5e-3,
                  "gauss_init_size_px": 3, "nb_pyr_levels": 3, "covisibility_threshold": 0.85, "optimizer": "adam",
-                 "w_depth": 1.0, "w_dist": 0.1, "pose_estimation_method": "WarpingMultipleRendering",
+                 "w_depth": 1.0, "w_dist": 0.1, "pose_estimation_method": arg("pose_method"),
+                 "pose_source": arg("pose_source"), "odom_frame": "odom",
+                 "refine_per_m": arg("refine_per_m"), "refine_deg_per_m": arg("refine_deg_per_m"),
+                 "refine_keyframes_only": arg("refine_keyframes_only"),
              }]),
     ])

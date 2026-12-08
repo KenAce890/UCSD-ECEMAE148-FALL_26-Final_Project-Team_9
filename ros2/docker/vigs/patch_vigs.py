@@ -26,6 +26,13 @@ Every change fails loudly if the upstream text moved, so a new upstream version 
 11. Clean exit: the final save in main(), then _Exit (upstream's teardown triple-freed Ceres costs: SIGBUS, -7).
 12. No zero-grid kernel launches when a keyframe sees none of the map (the mid-run crash on the real camera).
 13. The same guard on every other launch sized by the Gaussian count.
+14. Camera pose from the car's EKF (pose_source): VIGS's own tracking drifted even while the car stood still, so
+    its maps came out as long straight strips. "ekf": every frame at the EKF pose (TF odom -> camera); VIGS still
+    builds the map live (keyframes, new Gaussians from depth, pruning, densifying, the mapping optimization).
+    "ekf_refine": the EKF leads, VIGS confirms: its image alignment (by default only when a new keyframe is
+    added, refine_keyframes_only, which skips VIGS's costly per-frame alignment) may correct the EKF pose by at most
+    refine_per_m / refine_deg_per_m per meter driven since the last alignment: enough to take out the EKF's drift
+    around a lap, nothing while the car stands. Alignments that hit the limit are counted (/vigs/status).
 """
 import pathlib
 import sys
@@ -636,5 +643,276 @@ _s, _n = re.subn(r"\n(\s*)(?!if \(nbGaussians > 0\))(\w+<<<\(nbGaussians \+ )",
 if _n < 10:
     sys.exit(f"patch_vigs: section 13 expected >= 10 nbGaussians launches, found {_n}")
 _p.write_text(_s)
+
+# ---------------------------------------------------------------- 14. camera pose from the car's EKF
+# pose_source: vigs (upstream tracking), ekf (the EKF pose as is), ekf_refine (EKF + VIGS correction, rationed by
+# distance driven). The node looks the pose up in TF (odom_frame -> the color image's frame) at each frame's stamp
+# and hands it to compute(), whose odomPose argument upstream never used.
+patch(gh, """        inline void setPoseIterations(int it) { poseIterations = it; }""",
+      """        inline void setPoseIterations(int it) { poseIterations = it; }
+        // robocar26 section 14: 0 = VIGS tracking, 1 = EKF pose, 2 = EKF pose + rationed VIGS correction
+        inline void setPoseSource(int s, double perM, double degPerM, bool keyframesOnly)
+        {
+            poseSource_ = s; refinePerM_ = perM; refineRadPerM_ = degPerM * M_PI / 180.0;
+            refineKeyframesOnly_ = keyframesOnly;
+        }
+        inline uint64_t refines() const { return refines_; }
+        inline int poseSource() const { return poseSource_; }
+        inline uint64_t refineLimited() const { return refineLimited_; }
+        inline double correctionM() const { return corrP_.norm(); }
+        inline double correctionDeg() const { return corrQ_.angularDistance(Eigen::Quaterniond::Identity()) * 180.0 / M_PI; }""")
+patch(gh, """        double P_cur[7], P_prev[7];""",
+      """        double P_cur[7], P_prev[7];
+        // robocar26 section 14
+        int poseSource_ = 0;
+        double refinePerM_ = 0.02, refineRadPerM_ = 0.00873, accMoved_ = 0.0;
+        bool refineKeyframesOnly_ = true;
+        uint64_t refineLimited_ = 0, refines_ = 0;
+        Eigen::Vector3d corrP_ = Eigen::Vector3d::Zero(), lastExtP_ = Eigen::Vector3d::Zero();
+        Eigen::Quaterniond corrQ_ = Eigen::Quaterniond::Identity();
+        bool haveLastExt_ = false;
+        Pose3D predPose_;
+        void camToImu(const Pose3D &cam, double *P);
+        Pose3D imuToCam(const double *P) const;
+        Pose3D predictFromExternal(const Pose3D &ext);
+        void trackExternal(const Pose3D &ext);
+        void rationRefinement(const Pose3D &ext);""")
+
+patch(cu, """    void GaussianSplattingSlam::compute(const cv::Mat &rgbImg, const cv::Mat &depthImg, const Pose3D &odomPose)
+    {""", """    // robocar26 section 14: camera pose (world from camera) <-> VIGS's IMU state (cam = imu * T_imu_cam)
+    void GaussianSplattingSlam::camToImu(const Pose3D &cam, double *P)
+    {
+        Eigen::Quaterniond qc(cam.orientation.w, cam.orientation.x, cam.orientation.y, cam.orientation.z);
+        qc.normalize();
+        Eigen::Vector3d pc(cam.position.x, cam.position.y, cam.position.z);
+        Eigen::Quaterniond qi = qc * q_imu_cam_.inverse();
+        Eigen::Vector3d pi = pc - qi * t_imu_cam_;
+        P[0] = pi.x(); P[1] = pi.y(); P[2] = pi.z();
+        P[3] = qi.x(); P[4] = qi.y(); P[5] = qi.z(); P[6] = qi.w();
+    }
+
+    Pose3D GaussianSplattingSlam::imuToCam(const double *P) const
+    {
+        Eigen::Quaterniond qi(P[6], P[3], P[4], P[5]);
+        qi.normalize();
+        Eigen::Vector3d pc = Eigen::Vector3d(P[0], P[1], P[2]) + qi * t_imu_cam_;
+        Eigen::Quaterniond qc = qi * q_imu_cam_;
+        qc.normalize();
+        Pose3D out;
+        out.position = make_float3(pc.x(), pc.y(), pc.z());
+        out.orientation = make_float4(qc.x(), qc.y(), qc.z(), qc.w());
+        return out;
+    }
+
+    // the EKF pose with the correction learned so far (ekf: no correction)
+    Pose3D GaussianSplattingSlam::predictFromExternal(const Pose3D &ext)
+    {
+        if (poseSource_ != 2)
+            return ext;
+        Eigen::Quaterniond qe(ext.orientation.w, ext.orientation.x, ext.orientation.y, ext.orientation.z);
+        Eigen::Vector3d pe(ext.position.x, ext.position.y, ext.position.z);
+        Eigen::Quaterniond q = corrQ_ * qe.normalized();
+        Eigen::Vector3d p = corrQ_ * pe + corrP_;
+        Pose3D out;
+        out.position = make_float3(p.x(), p.y(), p.z());
+        out.orientation = make_float4(q.x(), q.y(), q.z(), q.w());
+        return out;
+    }
+
+    // distance the car drove (EKF) since the last alignment: the ration for the next one
+    void GaussianSplattingSlam::trackExternal(const Pose3D &ext)
+    {
+        Eigen::Vector3d pe(ext.position.x, ext.position.y, ext.position.z);
+        if (haveLastExt_)
+            accMoved_ += (pe - lastExtP_).norm();
+        lastExtP_ = pe;
+        haveLastExt_ = true;
+    }
+
+    // ekf_refine, after an alignment: keep VIGS's change to the predicted pose only up to the ration (standing
+    // still: none), then remember the correction (world: corrected = corr * EKF)
+    void GaussianSplattingSlam::rationRefinement(const Pose3D &ext)
+    {
+        Eigen::Vector3d pe(ext.position.x, ext.position.y, ext.position.z);
+        Eigen::Quaterniond qe(ext.orientation.w, ext.orientation.x, ext.orientation.y, ext.orientation.z);
+        qe.normalize();
+        Pose3D ref = imuToCam(P_cur);
+        Eigen::Vector3d pr(ref.position.x, ref.position.y, ref.position.z), pp(predPose_.position.x, predPose_.position.y, predPose_.position.z);
+        Eigen::Quaterniond qr(ref.orientation.w, ref.orientation.x, ref.orientation.y, ref.orientation.z);
+        Eigen::Quaterniond qp(predPose_.orientation.w, predPose_.orientation.x, predPose_.orientation.y, predPose_.orientation.z);
+        qr.normalize(); qp.normalize();
+        double maxT = refinePerM_ * accMoved_, maxR = refineRadPerM_ * accMoved_;
+        double dT = (pr - pp).norm(), dR = qr.angularDistance(qp);
+        double k = 1.0;
+        if (dT > maxT) k = std::min(k, dT > 1e-9 ? maxT / dT : 0.0);
+        if (dR > maxR) k = std::min(k, dR > 1e-9 ? maxR / dR : 0.0);
+        refines_++;
+        if (k < 1.0)
+        {
+            refineLimited_++;
+            pr = pp + k * (pr - pp);
+            qr = qp.slerp(k, qr);
+        }
+        Pose3D cam;
+        cam.position = make_float3(pr.x(), pr.y(), pr.z());
+        cam.orientation = make_float4(qr.x(), qr.y(), qr.z(), qr.w());
+        camToImu(cam, P_cur);
+        cameraPose = cam;
+        predPose_ = cam;                     // a second pass in the same frame starts from here, with what's left
+        corrQ_ = (qr * qe.inverse()).normalized();
+        corrP_ = pr - corrQ_ * pe;
+        accMoved_ = 0.0;
+    }
+
+    void GaussianSplattingSlam::compute(const cv::Mat &rgbImg, const cv::Mat &depthImg, const Pose3D &odomPose)
+    {""")
+
+# first frame: start the map at the EKF pose
+patch(cu, """            prevOdomPose = odomPose;
+
+            std::cerr << "generate Gaussians" << std::endl;""",
+      """            if (poseSource_ != 0) // robocar26 section 14: the map starts at the EKF pose
+            {
+                cameraPose = odomPose;
+                camToImu(odomPose, P_cur);
+                for (int i = 0; i < 7; i++)
+                    P_prev[i] = P_cur[i];
+            }
+            prevOdomPose = odomPose;
+
+            std::cerr << "generate Gaussians" << std::endl;""")
+
+# ekf: no tracking at all; map at the EKF pose
+patch(cu, """        } // firstImage
+
+        if (preint->is_initialized)
+        {""", """        } // firstImage
+
+        if (poseSource_ == 1) // robocar26 section 14: camera at the EKF pose; VIGS only maps
+        {
+            cameraPose = odomPose;
+            camToImu(odomPose, P_cur);
+            removeOutliers();
+            float covisRatio = computeCovisibilityRatio(keyframes[currentKeyframe]);
+            if (covisRatio < covisibilityThreshold)
+            {
+                std::cerr << "New keyframe (EKF pose)" << std::endl;
+                prune();
+                addKeyframe();
+                densify(keyframes[currentKeyframe]);
+            }
+            trackExternal(odomPose);
+            for (int i = 0; i < 7; i++)
+                P_prev[i] = P_cur[i];
+            Eigen::Map<Eigen::VectorXd> VB_cur_eig(VB_cur, 9);
+            preint->init(last_imu.Acc, last_imu.Gyro, VB_cur_eig.segment(3, 3), VB_cur_eig.segment(6, 3),
+                         last_imu.acc_n, last_imu.gyr_n, last_imu.acc_w, last_imu.gyr_w);
+        }
+        else if (preint->is_initialized)
+        {""")
+
+# ekf_refine: start the alignment from the (corrected) EKF pose instead of the IMU prediction
+patch(cu, """            P_cur_eig = Pj;
+            Q_cur_eig = Qj;
+            V_cur_eig = Vj;
+""", """            P_cur_eig = Pj;
+            Q_cur_eig = Qj;
+            V_cur_eig = Vj;
+            if (poseSource_ == 2) // robocar26 section 14: start from the EKF pose (+ correction so far)
+            {
+                trackExternal(odomPose);
+                predPose_ = predictFromExternal(odomPose);
+                camToImu(predPose_, P_cur);
+                Pj = P_cur_eig;
+                Qj = Q_cur_eig;
+            }
+""")
+# keyframes only: no per-frame alignment (the EKF + correction so far is the pose between keyframes)
+patch(cu, """            for (int l = nbPyrLevels - 1; l >= 1; l--)
+            {
+                GSPoseCost->update(l);
+                Solve(options, &problem, &summary);
+            }""", """            if (!(poseSource_ == 2 && refineKeyframesOnly_)) // robocar26 section 14
+            for (int l = nbPyrLevels - 1; l >= 1; l--)
+            {
+                GSPoseCost->update(l);
+                Solve(options, &problem, &summary);
+            }""")
+# ... and ration the change after each alignment
+patch(cu, """            Eigen::Vector3f imu_trans = Eigen::Vector3f(P_cur[0], P_cur[1], P_cur[2]);""",
+      """            if (poseSource_ == 2 && !refineKeyframesOnly_)
+                rationRefinement(odomPose); // robocar26 section 14
+            Eigen::Vector3f imu_trans = Eigen::Vector3f(P_cur[0], P_cur[1], P_cur[2]);""")
+patch(cu, """                imu_trans = Eigen::Vector3f(P_cur[0], P_cur[1], P_cur[2]);""",
+      """                if (poseSource_ == 2) // robocar26 section 14: the keyframe alignment is rationed too
+                    rationRefinement(odomPose);
+                imu_trans = Eigen::Vector3f(P_cur[0], P_cur[1], P_cur[2]);""")
+
+# node: parameters, TF lookup per frame, pose into compute(), status
+patch(hpp, """        uint64_t framesDone_ = 0;""", """        uint64_t framesDone_ = 0;
+        int poseSource_ = 0;                // robocar26 section 14
+        std::string odomFrame_ = "odom";
+        Pose3D extPose_ = {{0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}};
+        uint64_t poseMisses_ = 0;""")
+patch(node, """        this->declare_parameter<std::string>("pose_estimation_method", std::string("full"));""",
+      """        // robocar26 section 14: where the camera pose comes from (vigs | ekf | ekf_refine)
+        this->declare_parameter<std::string>("pose_source", std::string("vigs"));
+        this->declare_parameter<std::string>("odom_frame", std::string("odom"));
+        this->declare_parameter<double>("refine_per_m", 0.02);
+        this->declare_parameter<double>("refine_deg_per_m", 0.5);
+        this->declare_parameter<bool>("refine_keyframes_only", true);
+        {
+            std::string ps = this->get_parameter("pose_source").as_string();
+            poseSource_ = ps == "ekf" ? 1 : ps == "ekf_refine" ? 2 : 0;
+            if (poseSource_ == 0 && ps != "vigs")
+                RCLCPP_WARN(this->get_logger(), "unknown pose_source '%s': using VIGS's own tracking", ps.c_str());
+            odomFrame_ = this->get_parameter("odom_frame").as_string();
+            gss.setPoseSource(poseSource_, this->get_parameter("refine_per_m").as_double(),
+                              this->get_parameter("refine_deg_per_m").as_double(),
+                              this->get_parameter("refine_keyframes_only").as_bool());
+            RCLCPP_INFO(this->get_logger(), "camera pose from: %s", poseSource_ == 0 ? "VIGS tracking" :
+                        poseSource_ == 1 ? "the EKF (TF)" : "the EKF (TF) + rationed VIGS correction");
+        }
+        this->declare_parameter<std::string>("pose_estimation_method", std::string("full"));""")
+patch(node, """        if (imu_initialized && gss.isInitialized())
+        {
+            // RCLCPP_WARN(this->get_logger(), " RGB callback ");""",
+      """        if (imu_initialized && gss.isInitialized())
+        {
+            if (poseSource_ != 0) // robocar26 section 14: the EKF's camera pose at this frame's time
+            {
+                try
+                {
+                    auto tr = tfBuffer->lookupTransform(odomFrame_, msg_rgb->header.frame_id, msg_rgb->header.stamp,
+                                                        rclcpp::Duration::from_seconds(0.15));
+                    extPose_.position.x = tr.transform.translation.x;
+                    extPose_.position.y = tr.transform.translation.y;
+                    extPose_.position.z = tr.transform.translation.z;
+                    extPose_.orientation.x = tr.transform.rotation.x;
+                    extPose_.orientation.y = tr.transform.rotation.y;
+                    extPose_.orientation.z = tr.transform.rotation.z;
+                    extPose_.orientation.w = tr.transform.rotation.w;
+                }
+                catch (const tf2::TransformException &e)
+                {
+                    poseMisses_++;
+                    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                                         "no %s pose for a frame (%s): skipped", odomFrame_.c_str(), e.what());
+                    return;
+                }
+            }
+            // RCLCPP_WARN(this->get_logger(), " RGB callback ");""")
+patch(node, "gss.compute(rgbDownsampleImg, depthDownsampleImg, odomPose_init);",
+      "gss.compute(rgbDownsampleImg, depthDownsampleImg, poseSource_ != 0 ? extPose_ : odomPose_init); // section 14")
+patch(node, "gss.compute(localRgbImg, localDepthImg, odomPose_init);",
+      "gss.compute(localRgbImg, localDepthImg, poseSource_ != 0 ? extPose_ : odomPose_init); // section 14")
+patch(node, """                     ", \\"masked_frames\\": " + std::to_string(maskedFrames_) +""",
+      """                     ", \\"masked_frames\\": " + std::to_string(maskedFrames_) +
+                     ", \\"pose_source\\": " + std::to_string(poseSource_) +
+                     ", \\"pose_misses\\": " + std::to_string(poseMisses_) +
+                     ", \\"refines\\": " + std::to_string(gss.refines()) +
+                     ", \\"refine_limited\\": " + std::to_string(gss.refineLimited()) +
+                     ", \\"correction_m\\": " + std::to_string(gss.correctionM()) +
+                     ", \\"correction_deg\\": " + std::to_string(gss.correctionDeg()) +""")
 
 print("patch_vigs: all changes applied")
