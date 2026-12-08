@@ -16,7 +16,7 @@ Every cycle (20 Hz), from the costmap (feature 6) and the EKF pose:
  5. Backing up (your rule): stopped by an obstacle at the stop distance (6 in) -> reverse until it is 1.5 ft
     away, nose turning toward the free side, then plan again. A person: wait, don't back up.
     Backed up twice within 30 s and still blocked: wait until the way is clear (no back-and-forth).
-On/off: /autonomy/enable (Bool; gamepad A = on, X = off); an e-stop turns it off. Off = it sends nothing.
+On/off: /autonomy/enable (Bool; gamepad: hold RB, enable_hold_s; X = off); an e-stop turns it off. Off = it sends nothing.
 Output: drive_auto (ackermann_mux input, lower priority than the gamepad) -> mux -> drive_gate -> VESC.
 Also: /planner/path (Path), /planner/corridor (markers), /planner/state (JSON).
 """
@@ -68,6 +68,12 @@ class Planner(Node):
         self.stuck_s = P("stuck_s", 0.8)
         self.person_wait_m = P("person_wait_m", 1.0)      # a person this close near the path: stop and wait
         self.enabled = P("enabled", False)
+        # hold-to-drive: > 0 = on only while /autonomy/enable true keeps arriving (gamepad RB held, 20/s); off this
+        # long after the last one (button let go, gamepad off or out of range) -> one stop command, then silence
+        self.enable_hold_s = P("enable_hold_s", 0.2)
+        self.enable_t = 0.0
+        # the motor stalls below ~0.2 m/s: any moving command is at least this fast (0 = no floor)
+        self.min_speed = P("min_speed", 0.3)
         self.costmap_timeout = P("costmap_timeout", 0.6)
         # no track line at all in the 2.5 m ahead for this long (off the track / lines lost in the dark; before, it
         # crept on at explore_speed, 10+ m off the courtyard track in the night sim): reverse slowly along the
@@ -118,20 +124,29 @@ class Planner(Node):
         self.pub_mark = self.create_publisher(MarkerArray, "planner/corridor", 10)
         self.pub_state = self.create_publisher(String, "planner/state", 10)
         self.create_timer(1.0 / self.rate, self.tick)
-        self.get_logger().info(f"planner {'ON' if self.enabled else 'off (publish true on /autonomy/enable or gamepad A)'}; "
+        self.get_logger().info(f"planner {'ON' if self.enabled else 'off (gamepad: hold RB, or keep publishing true on /autonomy/enable)'}; "
                                f"max {self.v_max} m/s")
 
     def on_enable(self, m):
-        if m.data != self.enabled:
+        if m.data:
+            self.enable_t = time.monotonic()
+        if m.data != self.enabled:       # only on a change: held, this arrives 20 times a second
             self.get_logger().info("autonomy ON" if m.data else "autonomy off")
-        self.enabled = m.data
-        self.mode, self.backup = "follow", None
+            self.enabled = m.data
+            self.mode, self.backup = "follow", None
+            if not m.data:
+                self.send(0.0, 0.0, "autonomy off")
 
     # ------------------------------------------------------------------ main loop
     def tick(self):
         if not self.enabled:
             return
         now = time.monotonic()
+        if self.enable_hold_s > 0 and now - self.enable_t > self.enable_hold_s:
+            self.enabled = False
+            self.mode, self.backup = "follow", None
+            self.get_logger().info("autonomy off (hold button let go)")
+            return self.send(0.0, 0.0, "hold button let go: stopped")
         try:
             tr = self.tf.lookup_transform("odom", "base_link", rclpy.time.Time()).transform
         except Exception:  # noqa: BLE001
@@ -285,6 +300,8 @@ class Planner(Node):
         m = AckermannDriveStamped()
         m.header.stamp = self.get_clock().now().to_msg()
         m.header.frame_id = "base_link"
+        if self.min_speed > 0 and 0.0 < abs(speed) < self.min_speed:   # slower than the motor can turn: it stalls
+            speed = math.copysign(self.min_speed, speed) if abs(speed) >= 0.5 * self.min_speed else 0.0
         m.drive.speed, m.drive.steering_angle = float(speed), float(steer)
         self.pub.publish(m)
         st = {"mode": self.mode, "speed": round(speed, 2), "steer": round(steer, 3), "why": why, **(extra or {})}

@@ -36,6 +36,8 @@ class DriveGate(Node):
         self.cmd_timeout = self.declare_parameter("cmd_timeout", 0.25).value     # s
         self.limit_timeout = self.declare_parameter("limit_timeout", 0.5).value  # s
         self.require_limit = self.declare_parameter("require_speed_limit", False).value
+        # the motor stalls below ~0.2 m/s: an obstacle slow-down never goes below this (0 still stops)
+        self.min_speed = self.declare_parameter("min_speed", 0.3).value
         rate = self.declare_parameter("rate", 50.0).value
 
         self.cmd, self.cmd_t = None, 0.0
@@ -79,7 +81,8 @@ class DriveGate(Node):
             state = "driving"
             fresh = self.limit is not None and now - self.limit_t <= self.limit_timeout
             if fresh and speed > self.limit:
-                speed, state = self.limit, f"limited to {self.limit:.2f} m/s"
+                lim = self.limit if self.limit <= 0.0 else min(speed, max(self.limit, self.min_speed))
+                speed, state = lim, f"limited to {lim:.2f} m/s"
             elif not fresh and self.require_limit and speed > 0.0:
                 speed, state = 0.0, "no obstacle check (perception down): forward blocked"
             if self.estop:

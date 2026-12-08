@@ -57,5 +57,6 @@ drive_gate:
     max_reverse: 0.4     # m/s backward (0.4 while testing; was 0.5)
     max_steer: 0.300     # rad (17.2 deg) = measured full left lock (right reaches 18.2); curvature 1/0.84 m
     cmd_timeout: 0.25    # s without commands -> stop
+    min_speed: 0.3       # m/s: obstacle slow-downs stop at this (the motor stalls at 0.2); a limit of 0 still stops
     limit_timeout: 0.5
     rate: 50.0
