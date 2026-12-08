@@ -7,6 +7,7 @@ driving base (VESC, gamepad, safety gate, wheel odometry) + OAK camera with the 
 
     ros2 launch robocar26_bringup car.launch.py                  (USB 3 camera, gamepad on, new map)
     ros2 launch robocar26_bringup car.launch.py usb:=2 joy:=false
+    ros2 launch robocar26_bringup car.launch.py ble:=true   (RC radio over Bluetooth too)
     ros2 launch robocar26_bringup car.launch.py map:=localize    (drive on the saved map)
 """
 import os
@@ -27,8 +28,10 @@ def include(pkg, name, **args):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("joy", default_value="true"),
+        DeclareLaunchArgument("ble", default_value="false", description="also the RC radio over Bluetooth (config/ble.yaml)"),
         DeclareLaunchArgument("usb", default_value="3", description="camera profile: 3, 2 or hires"),
-        include("robocar26_bringup", "base.launch.py", joy=LaunchConfiguration("joy"), require_speed_limit="true"),
+        include("robocar26_bringup", "base.launch.py", joy=LaunchConfiguration("joy"), ble=LaunchConfiguration("ble"),
+                require_speed_limit="true"),
         include("robocar26_bringup", "camera.launch.py", usb=LaunchConfiguration("usb")),
         DeclareLaunchArgument("slam", default_value="true"),
         DeclareLaunchArgument("map", default_value="new", description="SLAM map: new, continue or localize"),
