@@ -9,6 +9,7 @@ lag). Track: 1.2 m wide stadium with white edge lines; an obstacle on the track 
   1. autonomy off -> the car doesn't move
   2. autonomy on  -> one full lap: never over a line, around the obstacle without touching it
   3. a barrier across the whole track -> stops at the stop distance, backs up to 1.5 ft, then waits
+NIGHT=1: night lighting; COURSE=courtyard: the real courtyard track; YELLOW=1: yellow center dashes + other paint.
 """
 import json
 import math
@@ -85,6 +86,8 @@ if COURSE == "courtyard":
 else:
     TR = sw.Track(a=2.0, r=1.3, half_width=0.6)
     world = sw.World(room=9.0, track=TR, night=dict(sw.NIGHT) if NIGHT else None)
+if os.environ.get("YELLOW") == "1":               # YELLOW=1: yellow dashed center line + other white paint 0.5 m
+    world.center_dashes, world.decoy_line_m = True, 0.5   # outside the track on half the course (must not be a wall)
 # model at night, from the car's model on your dark test frames: obstacles found a bit less often; people barely
 # in the dark data, so often missed or called an obstacle. Per frame:
 MISS = {"obstacle": 0.35, "person": 0.5} if NIGHT else {"obstacle": 0.0, "person": 0.0}
@@ -99,8 +102,9 @@ world.boxes.append(OBST)
 # The courtyard render (~0.3 s a frame on the Nano) held the GIL in this process: physics (100 Hz) and the
 # planner's commands waited behind it, so the car steered late. There, render in a forked worker process
 # (another core); the boxes go along with each request since the test adds / removes the person and barrier.
+# RENDER_PROC=1 does the same for the stadium (on a laptop's Docker the threads' GIL handoff made renders ~1 s).
 RENDER = None
-if os.environ.get("COURSE", "stadium") == "courtyard":
+if os.environ.get("COURSE", "stadium") == "courtyard" or os.environ.get("RENDER_PROC") == "1":
     import multiprocessing as mp
 
     def _render_worker(conn):

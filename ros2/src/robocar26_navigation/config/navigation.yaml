@@ -14,9 +14,25 @@ costmap_node:
     line_s_max: 50               # ... and not colorful (HSV S at most this)
     line_min_length_px: 20       # ... and part of a stroke at least this long in the 320 px image
     line_min_length_m: 0.3       # ... and on the floor (solid lines; grain near the bumper is short)
-    line_max_width_m: 0.10       # ... and not wider than this on the floor (tape ~5 cm; lamp glare is a wide blob)
+    line_max_width_m: 0.16       # ... and not wider than this on the floor (courtyard paint ~10 cm, wider-looking up close;
+                                 #     lamp glare is a wide blob)
     line_white_balance: true     # color-correct on the gray track first (warm/cold lamps tint white lines)
-    track_mask_dilate_px: 10     # lines are looked for near the model's racetrack mask (320 px wide image)
+    track_mask_dilate_px: 10     # lines are looked for near the model's racetrack mask (320 px wide image), when no
+                                 # yellow center line is in view (with it, the yellow decides; see below)
+    line_median_px: 3            # smooth brightness first (concrete grain glued lines to the floor around them)
+    # The track = 2 solid white lines with the yellow dashed center line between them. With yellow dashes in view, a
+    # white line is a track edge only if it is within half a track width (+ tolerance) of the dashes and doesn't run
+    # over them; other paint (other lanes, markings, reflections) is dropped. No yellow in view: as before.
+    line_yellow_pair: true
+    track_width_m: 1.13          # edge-to-edge; the edges are ~half this from the dashes
+    yellow_pair_tol_m: 0.22      # + this (and 8 cm for the paint's width)
+    yellow_pair_frac: 0.5        # this share of the line (where dashes are beside it) must be close enough
+    yellow_h_min: 12             # yellow paint: HSV hue 12-40 (OpenCV 0-180) ...
+    yellow_h_max: 40
+    yellow_s_min: 60             # ... saturation and brightness at least this ...
+    yellow_v_min: 60
+    yellow_s_above_floor: 35     # ... and this much more saturated than the floor around it (warm night lamps make
+    yellow_local_px: 25          #     the whole floor yellowish), within this window
     offtrack_cost: 70
     image_width: 320
     line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving

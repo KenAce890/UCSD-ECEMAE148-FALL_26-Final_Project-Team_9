@@ -96,7 +96,14 @@ class CostmapNode(Node):
                    "min_len_px": P("line_min_length_px", 20), "track_dilate": P("track_mask_dilate_px", 10),
                    "local_px": P("line_local_px", 31), "max_width_m": P("line_max_width_m", 0.10),
                    "min_len_m": P("line_min_length_m", 0.3), "white_balance": P("line_white_balance", True),
-                   "max_range": self.max_range}
+                   "max_range": self.max_range,
+                   # the track = 2 solid white lines with the yellow dashed center line between them
+                   "yellow_pair": P("line_yellow_pair", True), "track_width_m": P("track_width_m", 1.13),
+                   "y_h_min": P("yellow_h_min", 12), "y_h_max": P("yellow_h_max", 40),
+                   "y_s_min": P("yellow_s_min", 60), "y_v_min": P("yellow_v_min", 60),
+                   "y_s_above": P("yellow_s_above_floor", 35), "y_local_px": P("yellow_local_px", 25),
+                   "median_px": P("line_median_px", 3),
+                   "y_pair_tol_m": P("yellow_pair_tol_m", 0.22), "y_pair_frac": P("yellow_pair_frac", 0.5)}
         self.offtrack_cost = P("offtrack_cost", 70)
         self.img_w = P("image_width", 320)            # work at this width (color is scaled down)
         self.prior_path = P("line_map", "/data/maps/lines.npz")
@@ -161,6 +168,7 @@ class CostmapNode(Node):
     # ------------------------------------------------------------------ inputs
     def on_info(self, m):
         self.K = np.array(m.k).reshape(3, 3)
+        self.D = np.array(m.d, float) if len(m.d) else None     # the wide lens' distortion (linefind.pixel_rays)
         self.full_wh = (m.width, m.height)
         self.cam_frame = m.header.frame_id
 
@@ -232,7 +240,7 @@ class CostmapNode(Node):
         bgr = np.frombuffer(cmsg.data, np.uint8).reshape(cmsg.height, cmsg.width, 3)
         small = cv2.resize(bgr, (w, h), interpolation=cv2.INTER_AREA)
         if getattr(self, "_rays_key", None) != (w, h):
-            self._rays, self._rays_key = pixel_rays(self.K, self.full_wh, w, h, self.R), (w, h)
+            self._rays, self._rays_key = pixel_rays(self.K, self.full_wh, w, h, self.R, self.D), (w, h)
         draw = self.depth.get((stamp.sec, stamp.nanosec))
         dmsg = deserialize_message(draw, Image) if draw is not None else None
         dep = np.frombuffer(dmsg.data, np.uint16).reshape(dmsg.height, dmsg.width) if dmsg is not None else None

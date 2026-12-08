@@ -171,6 +171,9 @@ class World:
     floor_bgr: tuple = None                # off-track floor color (None = brown carpet)
     track_bgr: tuple = None                # track surface color (None = gray)
     walls_on: bool = True                  # the room's 4 walls
+    center_dashes: bool = False            # yellow dashed center line, like the courtyard track
+    decoy_line_m: float = 0.0              # > 0: another white line this far outside the track's outer edge (other
+                                           # paint; the model's track mask doesn't cover it)
 
     def __post_init__(self):
         self._nrng = np.random.default_rng(11)
@@ -262,6 +265,12 @@ class World:
             tb = self.track_bgr or (85, 85, 85)
             col[on] = np.stack([tb[0] + 0.12 * tx, tb[1] + 0.12 * tx, tb[2] + 0.12 * tx], 1)[on]
             col[line] = 235
+            if self.decoy_line_m > 0:                    # other paint, off the track, on half of the course
+                dec = (np.abs(dc - self.track.half_width - self.decoy_line_m) <= self.track.line_width / 2) & (p[fl, 0] > 0)
+                col[dec] = 235
+            if self.center_dashes:                       # yellow dashes ~10 cm wide, 30 cm on / 30 cm off
+                dash = (dc <= 0.05) & (np.sin(2 * np.pi * (p[fl, 0] + p[fl, 1]) / 0.6) > 0)
+                col[dash] = (40, 190, 225)               # bgr: paint yellow
             c = np.zeros(fl.sum(), np.uint8)
             c[on] = TRACK
             cls[fl] = c
