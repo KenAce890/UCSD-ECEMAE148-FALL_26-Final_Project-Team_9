@@ -112,10 +112,19 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     sat = np.minimum(sat, sat_raw)
     ref = val[on] if on.sum() > 50 else val[fl]
     v_thr = max(p["v_min"], (float(np.median(ref)) if ref.size else 0.0) + p["v_rel"])
+    # dark floor (night, lamps): white paint is dim too. Courtyard 2026-12-08 night: floor V 23-66, the lines 88-105,
+    # under the fixed 120 -> 39 of 69 frames before the "lines lost" reversals had no line at all. So the floor's own
+    # brightness sets the bar there: floor + v_dark_above, between v_min_dark and v_min. Dawn/day floors (V >= 85) give
+    # v_min as before; lowering it for daylight took curbs, seams and pole bases as lines.
+    v_min, v_rel = p["v_min"], p["v_rel"]
+    if p.get("v_min_dark", v_min) < v_min and ref.size:
+        fm = float(np.median(ref))
+        v_min = float(np.clip(fm + p.get("v_dark_above", 35), p["v_min_dark"], v_min))
+        v_rel = float(np.clip(20 + 0.5 * fm, p.get("v_rel_dark", v_rel), v_rel))
     k = p.get("local_px", 0)
     if k:                       # brighter than the floor right around it (lamp pools light up whole areas, lines are strokes)
         local = cv2.morphologyEx(hsv[..., 2], cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
-        line = fl & (val >= p["v_min"]) & (local.ravel() >= p["v_rel"]) & (sat <= p["s_max"])
+        line = fl & (val >= v_min) & (local.ravel() >= v_rel) & (sat <= p["s_max"])
     else:
         line = fl & (val >= v_thr) & (sat <= p["s_max"])
     # (the model's track mask gates the lines further down: only when no yellow center line is in view)

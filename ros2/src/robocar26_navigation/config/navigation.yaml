@@ -11,6 +11,9 @@ costmap_node:
     line_v_min: 120              # white line: brightness (HSV V) at least this ...
     line_v_above_track: 50       # ... and this much brighter than the floor around it (line_local_px window):
     line_local_px: 31            #     works under uneven light (lamp pools at night); 0 = vs the whole track instead
+    line_v_min_dark: 70          # dark floor: the bar is floor brightness + line_v_dark_above_floor, down to this (night
+    line_v_dark_above_floor: 35  #   lines V 88-105 on a 23-66 floor failed 120: no lines before most night reversals,
+    line_v_above_track_dark: 40  #   2026-12-08); contrast 20 + floor/2, down to this. Floor V >= 85 (dawn, day): as above
     line_s_max: 50               # ... and not colorful (HSV S at most this)
     line_min_length_px: 20       # ... and part of a stroke at least this long in the 320 px image
     line_min_length_m: 0.3       # ... and on the floor (solid lines; grain near the bumper is short)

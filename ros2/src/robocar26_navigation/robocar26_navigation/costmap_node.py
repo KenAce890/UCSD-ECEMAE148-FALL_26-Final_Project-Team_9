@@ -93,6 +93,8 @@ class CostmapNode(Node):
         self.margin = P("margin_m", 0.05)
         self.decay_m = P("cost_decay_m", 0.25)
         self.lf = {"v_min": P("line_v_min", 170), "v_rel": P("line_v_above_track", 45), "s_max": P("line_s_max", 50),
+                   "v_min_dark": P("line_v_min_dark", 170), "v_dark_above": P("line_v_dark_above_floor", 35),
+                   "v_rel_dark": P("line_v_above_track_dark", 45),
                    "min_len_px": P("line_min_length_px", 20), "track_dilate": P("track_mask_dilate_px", 10),
                    "local_px": P("line_local_px", 31), "max_width_m": P("line_max_width_m", 0.10),
                    "min_len_m": P("line_min_length_m", 0.3), "white_balance": P("line_white_balance", True),
