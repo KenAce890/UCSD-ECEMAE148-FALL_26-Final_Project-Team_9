@@ -53,7 +53,7 @@ ackermann_mux:
 
 drive_gate:
   ros__parameters:
-    max_speed: 0.4       # m/s forward, hard cap (0.4 while testing: at 0.2 = ~900 ERPM the sensorless motor stalls on the floor; was 1.0)
+    max_speed: 0.4       # m/s forward, hard cap (0.3 first AUTO runs 2026-12-08: motor ran ~0.16 m/s at 17-44 A, stalling in turns; 0.4 since; while testing: at 0.2 = ~900 ERPM the sensorless motor stalls on the floor; was 1.0)
     max_reverse: 0.4     # m/s backward (0.4 while testing; was 0.5)
     max_steer: 0.300     # rad (17.2 deg) = measured full left lock (right reaches 18.2); curvature 1/0.84 m
     cmd_timeout: 0.25    # s without commands -> stop

@@ -43,7 +43,7 @@ costmap_node:
 planner:
   ros__parameters:
     enabled: false               # on while /autonomy/enable true keeps coming (gamepad: hold RB)
-    enable_hold_s: 0.2           # hold-to-drive: off this long after the last enable (RB let go) -> stop
+    enable_hold_s: 0.5           # hold-to-drive: off this long after the last enable (RB let go) -> stop (0.2 until 2026-12-08: Bluetooth radio gaps stopped the car)
     min_speed: 0.3               # m/s: the motor stalls at 0.2; slower moving commands round to 0.3 (or to 0)
     max_speed: 0.8               # m/s (drive_gate caps at 1.0 anyway)
     person_wait_m: 1.0           # a person this close near the path (obstacle node, person_zone_m): stop and wait
@@ -66,7 +66,7 @@ planner:
     backup_steer: 0.25
     stuck_s: 0.8
     costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)
-    lines_lost_stop_s: 1.5       # no track line seen ahead this long -> reverse along own path until seen again
+    lines_lost_stop_s: 1.5       # (3.0 tried 2026-12-08: no fewer reversals, only longer blind driving) no track line seen ahead this long -> reverse along own path until seen again
                                  # (2.5 s + holding the turn was tried 2026-12-08: in the courtyard sim it circled off the track)
     retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
     retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
