@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Fast DDS for Isaac Sim on Windows (the sim car). Its camera frames (768 KB color + 512 KB depth, 30/s) go to the
+     stack in WSL over UDP (no shared memory across the VM boundary), so big socket buffers keep fragments from being
+     dropped. Same idea as ../../fastdds.xml on the car. Loaded by robocar_isaac.py. -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>udp_big</transport_id>
+      <type>UDPv4</type>
+      <sendBufferSize>16777216</sendBufferSize>
+      <receiveBufferSize>16777216</receiveBufferSize>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="robocar26_sim_win" is_default_profile="true">
+    <rtps>
+      <useBuiltinTransports>false</useBuiltinTransports>
+      <userTransports>
+        <transport_id>udp_big</transport_id>
+      </userTransports>
+    </rtps>
+  </participant>
+</profiles>
