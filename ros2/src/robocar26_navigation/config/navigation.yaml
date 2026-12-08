@@ -65,8 +65,9 @@ planner:
     backup_max_s: 4.0
     backup_steer: 0.25
     stuck_s: 0.8
-    costmap_timeout: 0.6
-    lines_lost_stop_s: 1.5       # no track line seen ahead this long -> reverse along own path until seen again
+    costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)
+    lines_lost_stop_s: 2.5       # no track line seen ahead this long -> reverse along own path until seen again
+                                 # (until then: hold the current turn; corners lose the lines for 1-2 s)
     retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
     retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
     nogo_radius_m: 0.15          # where it drove off with no lines in view: marked blocked (EKF position) ...
