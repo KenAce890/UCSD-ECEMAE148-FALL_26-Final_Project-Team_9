@@ -25,6 +25,9 @@ obstacle_node:
     decel: 1.0                   # m/s² braking the car surely has (speed limit = what stops in the room left)
     creep_speed: 0.15            # m/s just before the stop distance
     slow_speed: 0.4              # m/s at the slow distance
+    min_moving_speed: 0.3        # m/s: = drive_gate / planner min_speed (motor stalls below); a limit under it means this
+                                 # speed while the car still stops in time from it, else 0 (creep 0.15 was rounded up to
+                                 # 0.3 and the car overran the stop distance by 6-13 cm, sim 2026-12-08)
     min_obstacle_height_m: 0.08  # depth guard: points this high above the fitted floor count (0.04 tripped on uneven outdoor paving, 2026-12-07)
     max_obstacle_height_m: 0.60
     obstacle_height_per_m: 0.04  # far points must stand higher: max(0.08, 0.04/m x distance); body roll in corners

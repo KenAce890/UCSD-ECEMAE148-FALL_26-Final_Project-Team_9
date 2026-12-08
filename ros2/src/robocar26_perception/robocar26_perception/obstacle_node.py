@@ -73,6 +73,7 @@ class ObstacleNode(Node):
         self.decel = P("decel", 1.0)                      # m/s² the car can surely brake with
         self.creep = P("creep_speed", 0.15)               # m/s right before the stop distance
         self.slow_speed = P("slow_speed", 0.4)            # m/s at the slow distance
+        self.min_moving = P("min_moving_speed", 0.3)     # m/s: slowest the car really drives (= drive_gate/planner min_speed)
         self.min_obstacle_h = P("min_obstacle_height_m", 0.04)   # depth guard: higher than this above the floor
         self.max_obstacle_h = P("max_obstacle_height_m", 0.60)
         self.obstacle_h_per_m = P("obstacle_height_per_m", 0.04)   # + this per m of distance (body roll in corners)
@@ -183,6 +184,12 @@ class ObstacleNode(Node):
         v = math.sqrt(2 * self.decel * (d - stop))
         if d < slow:
             v = min(v, self.creep + (self.slow_speed - self.creep) * (d - stop) / (slow - stop))
+        # the car can't move slower than min_moving_speed (the gate and the planner round slower commands up: the
+        # motor stalls below it), so a creep limit is really that speed: allow it only while the car can still stop
+        # from it in the room left, else stop now. Before (sim 2026-12-08), creep 0.15 became 0.3 at the gate and
+        # the limit reached 0 only at the stop distance: the car stopped 2.6-9.6 cm from a barrier instead of 15.5.
+        if 0.0 < v < self.min_moving:
+            v = self.min_moving if 2 * self.decel * (d - stop) >= self.min_moving ** 2 else 0.0
         return v
 
     # ------------------------------------------------------------------ depth guard + floor (every depth frame)
