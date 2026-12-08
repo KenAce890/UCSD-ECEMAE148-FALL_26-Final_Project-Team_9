@@ -4,6 +4,7 @@ floor point of every pixel, which pixels are clear floor, which are white track 
 """
 import cv2
 import numpy as np
+from scipy.spatial import cKDTree
 
 
 def pixel_rays(K, full_wh, w, h, R, D=None):
@@ -22,27 +23,57 @@ def pixel_rays(K, full_wh, w, h, R, D=None):
     return ray @ R.T
 
 
-def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
-    """
-    bgr: color at w x h (already scaled), depth_mm: aligned depth (any size) or None, inst: model instance image
-    (any size) or None, ids: {"racetrack": [...], "obstacle": [...], "person": [...]}; rays from pixel_rays;
-    t: camera position in base_link; plane (a, b, c): floor z = a x + b y + c in base_link; p: settings dict.
-    Returns dict: P (floor point per pixel, base_link), floor (clear floor pixels), line, track (or None), track_near.
-    """
-    h, w = bgr.shape[:2]
+_GEO = {}
+
+
+def _geometry(rays, t, plane, p, h, w):
+    """Floor point of every pixel, the pixels that can be floor in range, the first such image row, and floor meters
+    per pixel. Depends only on the floor plane (updated ~1x a second) and the camera mount: cached between frames
+    (it was a third of the per-frame time on the Nano)."""
+    key = (rays.ctypes.data, rays.shape, h, w, tuple(np.round(np.asarray(plane, float), 4)),
+           tuple(np.round(np.asarray(t, float), 4)), p["bumper_x"], p["max_range"])
+    g = _GEO.get("g")
+    if g is not None and g[0] == key:
+        return g[1]
     a, b, c = plane
     d = rays
     den = d[:, 2] - a * d[:, 0] - b * d[:, 1]
     with np.errstate(divide="ignore", invalid="ignore"):
         s = (c + a * t[0] + b * t[1] - t[2]) / den
         P = t + d * s[:, None]
-    floor = (s > 0.05) & np.isfinite(s) & (P[:, 0] - p["bumper_x"] < p["max_range"]) & (P[:, 0] > p["bumper_x"] - 0.3) & \
-        (np.abs(P[:, 1]) < 3.0)
+        floor = (s > 0.05) & np.isfinite(s) & (P[:, 0] - p["bumper_x"] < p["max_range"]) & \
+            (P[:, 0] > p["bumper_x"] - 0.3) & (np.abs(P[:, 1]) < 3.0)
+    rows = np.nonzero(floor.reshape(h, w).any(1))[0]
+    r0 = int(rows[0]) if len(rows) else h - 1
+    Pg = P.reshape(h, w, 3)
+    mpp = np.full((h, w), np.inf, np.float32)                   # floor meters per image pixel (along the row)
+    with np.errstate(invalid="ignore"):
+        mpp[:, :-1] = np.nan_to_num(np.linalg.norm(Pg[:, 1:, :2] - Pg[:, :-1, :2], axis=2), nan=np.inf)
+    val = {"s": s, "P": P, "floor": floor, "r0": r0, "mpp": mpp}
+    _GEO["g"] = (key, val)
+    return val
+
+
+def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
+    """
+    bgr: color at w x h (already scaled), depth_mm: aligned depth (any size) or None, inst: model instance image
+    (any size) or None, ids: {"racetrack": [...], "obstacle": [...], "person": [...]}; rays from pixel_rays;
+    t: camera position in base_link; plane (a, b, c): floor z = a x + b y + c in base_link; p: settings dict.
+    Returns dict: P (floor point per pixel, base_link), floor (clear floor pixels), line, track (or None), track_near.
+    The color work runs only on the image rows that can show floor in range (below the horizon): about half.
+    """
+    h, w = bgr.shape[:2]
+    G = _geometry(rays, t, plane, p, h, w)
+    s, P = G["s"], G["P"]
+    floor = G["floor"].copy()
+    # the rows that can be floor, plus a margin so the filters below (31 px window) see the same neighbors as on the
+    # whole image
+    r0 = max(0, G["r0"] - 16)
+    off, hc = r0 * w, h - r0
     if depth_mm is not None:                       # something standing in front of the floor there: not floor
-        z = cv2.resize(depth_mm, (w, h), interpolation=cv2.INTER_NEAREST).ravel().astype(np.float32) / 1000.0
-        floor &= ~((z > 0) & (z < 0.9 * s - 0.03))
+        z = cv2.resize(depth_mm, (w, h), interpolation=cv2.INTER_NEAREST)[r0:].ravel().astype(np.float32) / 1000.0
+        floor[off:] &= ~((z > 0) & (z < 0.9 * s[off:] - 0.03))
     track = track_near = None
-    objects = np.zeros(w * h, bool)
     if inst is not None:
         im = cv2.resize(inst, (w, h), interpolation=cv2.INTER_NEAREST)
         if ids.get("racetrack"):
@@ -50,9 +81,12 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             k = 2 * p["track_dilate"] + 1
             track = tm.ravel() > 0
             track_near = cv2.dilate(tm, np.ones((k, k), np.uint8)).ravel() > 0
-        objects = np.isin(im, ids.get("obstacle", []) + ids.get("person", [])).ravel()
-    floor &= ~objects
-    on = floor & track if track is not None else floor
+        bad = ids.get("obstacle", []) + ids.get("person", [])
+        if bad:
+            floor[off:] &= ~np.isin(im[r0:], bad).ravel()
+    fl = floor[off:]
+    on = fl & track[off:] if track is not None else fl
+    bgr = bgr[r0:]
     sat_raw = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)[..., 1].ravel()
     # white balance on the track surface (gray): under warm/cold lamps a white line is tinted, not "colorless"
     if p.get("white_balance", True) and on.sum() > 200:
@@ -65,44 +99,43 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     sat, val = hsv[..., 1].ravel(), hsv[..., 2].ravel()
     # colorless before or after the balance: a line in shade is bluish (sky light) and the balance can push it over
     sat = np.minimum(sat, sat_raw)
-    ref = val[on] if on.sum() > 50 else val[floor]
+    ref = val[on] if on.sum() > 50 else val[fl]
     v_thr = max(p["v_min"], (float(np.median(ref)) if ref.size else 0.0) + p["v_rel"])
-    line = floor & (val >= v_thr) & (sat <= p["s_max"])
     k = p.get("local_px", 0)
     if k:                       # brighter than the floor right around it (lamp pools light up whole areas, lines are strokes)
-        v2 = hsv[..., 2]
-        local = cv2.morphologyEx(v2, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
-        line = floor & (val >= p["v_min"]) & (local.ravel() >= p["v_rel"]) & (sat <= p["s_max"])
+        local = cv2.morphologyEx(hsv[..., 2], cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+        line = fl & (val >= p["v_min"]) & (local.ravel() >= p["v_rel"]) & (sat <= p["s_max"])
+    else:
+        line = fl & (val >= v_thr) & (sat <= p["s_max"])
     # (the model's track mask gates the lines further down: only when no yellow center line is in view)
     # track lines are long strokes in the image; bright specks of floor texture are not
+    Pc = P[off:]
     if line.any():
-        n, lab, st, _ = cv2.connectedComponentsWithStats(line.reshape(h, w).astype(np.uint8), connectivity=8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(line.reshape(hc, w).astype(np.uint8), connectivity=8)
         long_ = np.maximum(st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT]) >= p["min_len_px"]
         long_[0] = False
         # ... and thin on the floor (tape ~5 cm); a lamp's glare on a shiny floor is a wide bright blob
         max_w = p.get("max_width_m", 0.10)
-        if max_w and n > 1:
-            img = cv2.morphologyEx(line.reshape(h, w).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        if max_w and n > 1 and long_.any():
+            img = cv2.morphologyEx(line.reshape(hc, w).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
             dt = cv2.distanceTransform(img, cv2.DIST_L2, 3)             # px to the nearest non-line pixel (grain holes filled)
-            Pg = P.reshape(h, w, 3)
-            mpp = np.full((h, w), np.inf, np.float32)                   # floor meters per image pixel (along the row)
-            with np.errstate(invalid="ignore"):
-                mpp[:, :-1] = np.linalg.norm(Pg[:, 1:, :2] - Pg[:, :-1, :2], axis=2)
-            with np.errstate(invalid="ignore"):
-                width_m = np.nan_to_num(2.0 * dt * mpp, nan=np.inf)
+            Pg = Pc.reshape(hc, w, 3)
+            with np.errstate(invalid="ignore"):                         # 0 x inf off the lines: not used
+                width_m = 2.0 * dt * G["mpp"][r0:]
             for k in np.nonzero(long_)[0]:
-                m = lab == k
-                if np.percentile(width_m[m], p.get("width_pct", 90)) > max_w:   # most of it wider than tape: not a line
-                    long_[k] = False
+                x0, y0, ww, hh = st[k, 0], st[k, 1], st[k, 2], st[k, 3]
+                m = lab[y0:y0 + hh, x0:x0 + ww] == k                    # the component, within its box
+                if np.percentile(width_m[y0:y0 + hh, x0:x0 + ww][m], p.get("width_pct", 90)) > max_w:
+                    long_[k] = False                                     # most of it wider than tape: not a line
                     continue
-                q = Pg[m][:, :2]                                         # long on the floor too (pixels near the
+                q = Pg[y0:y0 + hh, x0:x0 + ww][m][:, :2]                 # long on the floor too (pixels near the
                 q = q[np.isfinite(q).all(1)]                              # bumper cover very little floor)
                 if len(q) < 2 or np.linalg.norm(q.max(0) - q.min(0)) < p.get("min_len_m", 0.3):
                     long_[k] = False
                     continue
                 # cut by the image bottom: the bottom edge makes a wide blob look thin; a line crosses it narrowly
-                bot = st[k, cv2.CC_STAT_TOP] + st[k, cv2.CC_STAT_HEIGHT] - 1
-                if bot >= h - 2:
+                bot = y0 + hh - 1
+                if bot >= hc - 2:
                     cols = np.nonzero(img[bot] & (lab[bot] == k))[0]
                     if len(cols) > 1:
                         q = Pg[bot, cols, :2]
@@ -112,11 +145,15 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     yellow = np.zeros_like(line)
     paired = False
     if p.get("yellow_pair", True):
-        line, yellow, paired = pair_with_yellow(hsv, P, floor, line, h, w, p)
+        line, yellow, paired = pair_with_yellow(hsv, Pc, fl, line, hc, w, p)
+    full_line = np.zeros(h * w, bool)
+    full_line[off:] = line
+    full_yellow = np.zeros(h * w, bool)
+    full_yellow[off:] = yellow
     if not paired and track_near is not None:     # no yellow to judge by: only lines near the model's track mask
-        line &= track_near
-    return {"P": P, "floor": floor, "line": line, "track": track, "track_near": track_near, "v_thr": v_thr,
-            "yellow": yellow}
+        full_line &= track_near
+    return {"P": P, "floor": floor, "line": full_line, "track": track, "track_near": track_near, "v_thr": v_thr,
+            "yellow": full_yellow}
 
 
 def pair_with_yellow(hsv, P, floor, line, h, w, p):
@@ -136,19 +173,25 @@ def pair_with_yellow(hsv, P, floor, line, h, w, p):
         return line, yel, False
     # dashes: pieces 6-90 cm long and at most 20 cm wide on the floor (cones and chairs are masked out as objects)
     n, lab, st, _ = cv2.connectedComponentsWithStats(yel.reshape(h, w).astype(np.uint8), connectivity=8)
-    keep = np.zeros(n, bool)
+    # every blob's spread on the floor at once (per-label sums -> 2x2 covariance -> its two eigenvalues)
+    labs = lab.ravel()
+    sel = (labs > 0) & np.isfinite(P[:, 0]) & np.isfinite(P[:, 1])
+    L, X, Y_ = labs[sel], P[sel, 0], P[sel, 1]
+    cnt = np.bincount(L, minlength=n).astype(np.float64)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mx, my = np.bincount(L, X, n) / cnt, np.bincount(L, Y_, n) / cnt
+        sxx = np.bincount(L, X * X, n) / cnt - mx * mx
+        syy = np.bincount(L, Y_ * Y_, n) / cnt - my * my
+        sxy = np.bincount(L, X * Y_, n) / cnt - mx * my
+        tr, det = sxx + syy, sxx * syy - sxy * sxy
+        disc = np.sqrt(np.maximum(tr * tr / 4 - det, 0))
+        long_ax = np.sqrt(np.maximum(tr / 2 + disc, 0)) * 4                      # ~full extent along the 2 axes
+        short_ax = np.sqrt(np.maximum(tr / 2 - disc, 0)) * 4
+    keep = (st[:, cv2.CC_STAT_AREA] >= p.get("y_min_px", 4)) & (cnt >= 2) & \
+        (long_ax >= p.get("y_dash_min_m", 0.06)) & (long_ax <= p.get("y_dash_max_m", 0.9)) & \
+        (short_ax <= p.get("y_dash_width_m", 0.2))
+    keep[0] = False
     Pg = P.reshape(h, w, 3)
-    for k in range(1, n):
-        if st[k, cv2.CC_STAT_AREA] < p.get("y_min_px", 4):
-            continue
-        q = Pg[lab == k][:, :2]
-        q = q[np.isfinite(q).all(1)]
-        if len(q) < 2:
-            continue
-        c = q - q.mean(0)
-        ev = np.sqrt(np.maximum(np.linalg.eigvalsh(c.T @ c / len(c)), 0)) * 4     # ~full extent along the 2 axes
-        if p.get("y_dash_min_m", 0.06) <= ev[1] <= p.get("y_dash_max_m", 0.9) and ev[0] <= p.get("y_dash_width_m", 0.2):
-            keep[k] = True
     yel = keep[lab].ravel()
     Y = P[yel][:, :2]
     Y = Y[np.isfinite(Y).all(1)]
@@ -158,27 +201,28 @@ def pair_with_yellow(hsv, P, floor, line, h, w, p):
         return line, yel, True
     if len(Y) > 400:
         Y = Y[np.linspace(0, len(Y) - 1, 400).astype(int)]
+    ytree = cKDTree(Y)
     half = p.get("track_width_m", 1.13) / 2
     hi = half + p.get("y_pair_tol_m", 0.22) + 0.08
     n, lab, st, _ = cv2.connectedComponentsWithStats(line.reshape(h, w).astype(np.uint8), connectivity=8)
     ok = np.zeros(n, bool)
     rng = np.random.default_rng(0)
     for k in range(1, n):
-        q = Pg[lab == k][:, :2]
+        x0, y0, ww, hh = st[k, 0], st[k, 1], st[k, 2], st[k, 3]
+        q = Pg[y0:y0 + hh, x0:x0 + ww][lab[y0:y0 + hh, x0:x0 + ww] == k][:, :2]
         q = q[np.isfinite(q).all(1)]
         if len(q) == 0:
             continue
         if len(q) > 200:
             q = q[rng.choice(len(q), 200, replace=False)]
-        dm = np.sqrt(((q[:, None, :] - Y[None, :, :]) ** 2).sum(-1))
-        d = dm.min(1)                            # each line point to the nearest dash
+        d = ytree.query(q)[0]                    # each line point to the nearest dash
         near = d <= hi + 0.6                     # judge the part of the stroke that has dashes beside it (a long edge
         if near.sum() < 5:                       # also reaches past the last dash in view); no dash anywhere near it:
             continue                             # other paint, not this track's edge
         dd = d[near]
         # runs over the yellow (a crossing or a marking, not an edge): much of the yellow in view lies on it, and much
         # of it lies on the yellow - a yellowish speck on a real edge line is neither
-        crosses = (dm.min(0) < 0.12).mean() > 0.3 and (dd < 0.15).mean() > 0.2
+        crosses = (dd < 0.15).mean() > 0.2 and (cKDTree(q).query(Y)[0] < 0.12).mean() > 0.3
         # an edge of this track is at most ~half a track width from the center dashes; closer is fine (curves,
         # stray yellow-lit specks), farther is another lane's paint
         ok[k] = (not crosses) and (dd <= hi).mean() >= p.get("y_pair_frac", 0.5)

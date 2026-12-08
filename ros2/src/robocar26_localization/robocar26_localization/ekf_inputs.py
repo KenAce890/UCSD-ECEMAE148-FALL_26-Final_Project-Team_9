@@ -13,6 +13,7 @@ The gyro's small constant error (bias) is measured at the start and re-measured 
 Until the first ~1 s standing still, /imu/yaw is not published (the EKF then uses the wheels alone).
 """
 import math
+import struct
 import time
 
 import numpy as np
@@ -55,7 +56,8 @@ class EkfInputs(Node):
         self.imu_pub = self.create_publisher(Imu, "imu/yaw", qos_profile_sensor_data)
         self.status_pub = self.create_publisher(String, "~/status", 10)
         self.create_subscription(Odometry, "odom", self.on_odom, 10)
-        self.create_subscription(Imu, "oak/imu/data", self.on_imu, qos_profile_sensor_data)
+        # raw bytes: ~400 IMU messages/s; building each as a Python message cost more than all the math (bench test)
+        self.create_subscription(Imu, "oak/imu/data", self.on_imu, qos_profile_sensor_data, raw=True)
         self.vo_pub = self.create_publisher(Odometry, "vo/odom", 10)
         self.create_subscription(Odometry, "slam/odom", self.on_vo, 10)
         self.get_logger().info("keep the car still for a second to measure the gyro...")
@@ -131,16 +133,27 @@ class EkfInputs(Node):
         out.twist.covariance = c
         self.vo_pub.publish(out)
 
-    def on_imu(self, msg):
-        g = np.array([msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z])
-        a = np.array([msg.linear_acceleration.x, msg.linear_acceleration.y, msg.linear_acceleration.z])
+    @staticmethod
+    def parse_imu(b):
+        """(sec, nanosec, gyro xyz, accel xyz) from a serialized sensor_msgs/Imu (CDR), without building the message."""
+        e = "<" if b[1] == 1 else ">"
+        sec, nsec = struct.unpack_from(e + "iI", b, 4)
+        n = struct.unpack_from(e + "I", b, 12)[0]
+        o = ((16 + n - 4 + 7) & ~7) + 4                  # doubles are 8-aligned (after the 4-byte CDR header)
+        g = struct.unpack_from(e + "3d", b, o + 104)     # after orientation (4 d) + its covariance (9 d)
+        a = struct.unpack_from(e + "3d", b, o + 200)     # after the gyro (3 d) + its covariance (9 d)
+        return sec, nsec, g, a
+
+    def on_imu(self, raw):
+        sec, nsec, g, a = self.parse_imu(raw)
         if self.bias is None:
             if self.still():
                 self.calib.append((g, a))
                 if len(self.calib) >= self.calib_samples:
                     gs = np.array([c[0] for c in self.calib])
                     acc = np.array([c[1] for c in self.calib]).mean(0)
-                    self.bias, self.up = gs.mean(0), acc / np.linalg.norm(acc)
+                    up = acc / np.linalg.norm(acc)
+                    self.bias, self.up = [float(x) for x in gs.mean(0)], [float(x) for x in up]
                     self.get_logger().info(
                         f"gyro measured: bias {np.round(self.bias, 4)} rad/s, noise {gs.std(0).max():.4f} rad/s, "
                         f"gravity {np.linalg.norm(acc):.2f} m/s², up = {np.round(self.up, 3)} (camera frame)")
@@ -148,17 +161,22 @@ class EkfInputs(Node):
             else:
                 self.calib = []
             return
+        bx, by, bz = self.bias
+        ux, uy, uz = self.up
         if self.still():      # standing still: slowly re-measure bias and up
             k = self.bias_rate
-            self.bias = (1 - k) * self.bias + k * g
-            n = np.linalg.norm(a)
+            bx, by, bz = (1 - k) * bx + k * g[0], (1 - k) * by + k * g[1], (1 - k) * bz + k * g[2]
+            self.bias = [bx, by, bz]
+            n = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
             if 8.0 < n < 11.5:
-                self.up = (1 - k) * self.up + k * a / n
-                self.up /= np.linalg.norm(self.up)
-        yaw_rate = float(np.dot(self.up, g - self.bias))
+                ux, uy, uz = (1 - k) * ux + k * a[0] / n, (1 - k) * uy + k * a[1] / n, (1 - k) * uz + k * a[2] / n
+                m = math.sqrt(ux * ux + uy * uy + uz * uz)
+                ux, uy, uz = ux / m, uy / m, uz / m
+                self.up = [ux, uy, uz]
+        yaw_rate = ux * (g[0] - bx) + uy * (g[1] - by) + uz * (g[2] - bz)
         self._acc_rate += yaw_rate
         self._acc_n += 1
-        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        t = sec + nsec * 1e-9
         if self.imu_out_hz > 0 and self._last_out is not None and t - self._last_out < 1.0 / self.imu_out_hz \
                 and t >= self._last_out:
             return
@@ -166,7 +184,7 @@ class EkfInputs(Node):
         yaw_rate = self._acc_rate / self._acc_n          # average since the last one sent
         self._acc_rate, self._acc_n = 0.0, 0
         out = Imu()
-        out.header.stamp = msg.header.stamp
+        out.header.stamp.sec, out.header.stamp.nanosec = sec, nsec
         out.header.frame_id = "base_link"
         out.orientation_covariance[0] = -1.0          # no orientation
         out.linear_acceleration_covariance[0] = -1.0  # no acceleration
