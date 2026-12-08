@@ -237,13 +237,6 @@ class Planner(Node):
                 self.nogo = (self.nogo + off)[-300:]
                 self.trail = collections.deque(maxlen=120)
                 return self.send(0.0, 0.0, f"no track lines ahead for {now - self.lines_lost_since:.1f} s: reversing")
-            # lines just gone (in corners the camera loses them for 1-2 s): keep the current turn at exploring
-            # speed instead of steering straight off the track; after lines_lost_stop_s the retrace above takes over
-            steer = math.atan(self.L * self.u_prev)
-            self.publish_path(px, py, ph, yref, lb, ub)
-            return self.send(min(self.v_explore, self.v_max), steer,
-                             f"no track lines for {now - self.lines_lost_since:.1f} s: holding the turn",
-                             extra={"side": self.corr.side, "track_w": round(self.corr.track_w, 2), "walls_seen": 0})
         else:
             self.lines_lost_since = None
         v_now = max(0.2, abs(self.speed))

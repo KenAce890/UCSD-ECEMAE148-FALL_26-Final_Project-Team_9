@@ -72,7 +72,18 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     off, hc = r0 * w, h - r0
     if depth_mm is not None:                       # something standing in front of the floor there: not floor
         z = cv2.resize(depth_mm, (w, h), interpolation=cv2.INTER_NEAREST)[r0:].ravel().astype(np.float32) / 1000.0
-        floor[off:] &= ~((z > 0) & (z < 0.9 * s[off:] - 0.03))
+        if p.get("floor_height_test", True):
+            # by HEIGHT above the floor plane, not by distance: the camera is 0.24 m up, so the floor 3 m ahead is
+            # seen at ~4.5 deg and 1 deg of body pitch/roll (2-4 deg in corners) moves its distance ~20 %: the old
+            # "10 % closer than the plane" test then rejected the whole floor (no lines, the planner lost the track).
+            # A measured point counts as standing only if it is this high above the plane (more allowed far away).
+            a, b, c = plane
+            Pm = t + rays[off:] * z[:, None]
+            hgt = Pm[:, 2] - (a * Pm[:, 0] + b * Pm[:, 1] + c)
+            lim = np.maximum(p.get("floor_obj_h", 0.05), p.get("floor_obj_h_per_m", 0.04) * np.hypot(Pm[:, 0], Pm[:, 1]))
+            floor[off:] &= ~((z > 0) & (hgt > lim))
+        else:
+            floor[off:] &= ~((z > 0) & (z < 0.9 * s[off:] - 0.03))
     track = track_near = None
     if inst is not None:
         im = cv2.resize(inst, (w, h), interpolation=cv2.INTER_NEAREST)

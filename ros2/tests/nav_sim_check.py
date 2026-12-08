@@ -10,6 +10,7 @@ lag). Track: 1.2 m wide stadium with white edge lines; an obstacle on the track 
   2. autonomy on  -> one full lap: never over a line, around the obstacle without touching it
   3. a barrier across the whole track -> stops at the stop distance, backs up to 1.5 ft, then waits
 NIGHT=1: night lighting; COURSE=courtyard: the real courtyard track; YELLOW=1: yellow center dashes + other paint.
+OBSTACLES=none|edge|slalom|corner|cones|gap|mixed: other obstacle sets (see OBSTACLE_SETS; default: one box).
 """
 import json
 import math
@@ -97,7 +98,26 @@ if COURSE == "courtyard":                         # middle of the long straight,
     OBST = sw.Box((_ox - 0.075, _oy - 0.075, 0), (_ox + 0.075, _oy + 0.075, 0.25), "obstacle", 31)
 else:
     OBST = sw.Box((-0.075, TR.r + 0.025, 0), (0.075, TR.r + 0.175, 0.25), "obstacle", 31)   # far straight, 10 cm left of center
-world.boxes.append(OBST)
+# OBSTACLES=<set> (courtyard: track 41.5 m, half width 0.7 m, curves at ~5-10 m and ~25-33 m; + = left of center):
+#   (s along the track m, lateral m, size m, height m)
+OBSTACLE_SETS = {
+    "one":    None,                                                        # the default above
+    "none":   [],
+    "edge":   [(15.0, 0.38, 0.15, 0.25)],                                  # hugging the left line: pass on the right
+    "slalom": [(13.0, 0.22, 0.15, 0.25), (16.5, -0.22, 0.15, 0.25), (20.0, 0.22, 0.15, 0.25)],
+    "corner": [(8.0, 0.0, 0.15, 0.25), (29.0, 0.20, 0.15, 0.25)],          # in the middle of both curves
+    "cones":  [(15.0, 0.0, 0.10, 0.15), (37.5, -0.15, 0.10, 0.15), (2.0, 0.15, 0.10, 0.15)],   # small and low
+    "gap":    [(18.0, 0.32, 0.15, 0.25), (18.0, -0.32, 0.15, 0.25)],       # two side by side: 0.49 m gap in the middle
+    "mixed":  [(3.0, -0.2, 0.12, 0.2), (8.0, 0.25, 0.15, 0.25), (15.0, 0.0, 0.2, 0.3), (21.0, -0.3, 0.15, 0.25),
+               (29.0, 0.0, 0.15, 0.25), (37.0, 0.3, 0.12, 0.2)],
+}
+OBS_SET = os.environ.get("OBSTACLES", "one")
+if OBSTACLE_SETS.get(OBS_SET) is None:
+    world.boxes.append(OBST)
+else:
+    for k, (s_, lat, sz, ht) in enumerate(OBSTACLE_SETS[OBS_SET]):
+        _ox, _oy, _ = TR.pose(s_ % TR.length, lat)
+        world.boxes.append(sw.Box((_ox - sz / 2, _oy - sz / 2, 0), (_ox + sz / 2, _oy + sz / 2, ht), "obstacle", 51 + k))
 
 # The courtyard render (~0.3 s a frame on the Nano) held the GIL in this process: physics (100 Hz) and the
 # planner's commands waited behind it, so the car steered late. There, render in a forked worker process
@@ -319,7 +339,14 @@ def states_since(t):
     return [s for ts, s in rec["states"] if ts >= t]
 
 
-th = [threading.Thread(target=f, daemon=True) for f in (physics, camera)]
+def hold_enable():          # hold-to-drive (planner enable_hold_s): keep sending while "the button is held"
+    while not stop.is_set():
+        if rec.get("enabled"):
+            pub_en.publish(Bool(data=True))
+        time.sleep(0.05)
+
+
+th = [threading.Thread(target=f, daemon=True) for f in (physics, camera, hold_enable)]
 try:
     time.sleep(5.0)
     for x in th:

@@ -263,7 +263,12 @@ class CostmapNode(Node):
         self.update("walls", hits, np.setdiff1d(seen, hits, assume_unique=True))
         if self.points is not None and abs(stamp_s(self.points[0]) - stamp_s(stamp)) < 0.3:
             pts = self.points[1]
-            pw = pts @ Rw.T + tw if len(pts) else np.zeros((0, 3))
+            # the points are from their own depth frame (up to 0.3 s apart from this color frame): place them with
+            # the car's pose AT THEIR TIME. With this frame's pose, while turning (~0.4 rad/s) walls 2 m away landed
+            # ~25 cm off, inside the curve (sim 2026-12-08: phantom obstacles in every curve, the car circled).
+            Tp = self.lookup("odom", "base_link", self.points[0])
+            Rp, tp = tf_to_rt(Tp) if Tp is not None else (Rw, tw)
+            pw = pts @ Rp.T + tp if len(pts) else np.zeros((0, 3))
             oh = G.cells(pw[:, 0], pw[:, 1])
         else:
             oh = np.zeros(0, np.int64)

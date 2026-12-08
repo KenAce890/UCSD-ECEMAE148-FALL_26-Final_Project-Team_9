@@ -27,6 +27,7 @@ obstacle_node:
     slow_speed: 0.4              # m/s at the slow distance
     min_obstacle_height_m: 0.08  # depth guard: points this high above the fitted floor count (0.04 tripped on uneven outdoor paving, 2026-12-07)
     max_obstacle_height_m: 0.60
+    obstacle_height_per_m: 0.04  # far points must stand higher: max(0.08, 0.04/m x distance); body roll in corners
     guard_min_points: 20         # was 12: paving bumps gave 3-12 points
     guard_min_depth_m: 0.30      # depth guard ignores depth closer than this to the camera (~0.17 m past the bumper): stereo noise there, worst in low light
     nn_timeout: 0.5

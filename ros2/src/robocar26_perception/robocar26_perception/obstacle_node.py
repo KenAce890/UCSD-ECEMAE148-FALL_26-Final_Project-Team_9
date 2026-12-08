@@ -75,6 +75,7 @@ class ObstacleNode(Node):
         self.slow_speed = P("slow_speed", 0.4)            # m/s at the slow distance
         self.min_obstacle_h = P("min_obstacle_height_m", 0.04)   # depth guard: higher than this above the floor
         self.max_obstacle_h = P("max_obstacle_height_m", 0.60)
+        self.obstacle_h_per_m = P("obstacle_height_per_m", 0.04)   # + this per m of distance (body roll in corners)
         self.guard_min_points = P("guard_min_points", 12)
         self.guard_min_depth = P("guard_min_depth_m", 0.30)   # closer depth is noise (bottom image edge, low light)
         self.nn_timeout = P("nn_timeout", 0.5)
@@ -208,9 +209,12 @@ class ObstacleNode(Node):
             self.fit_t = time.monotonic()
             self.fit_floor(pts)
         h = self.height(pts)
+        # the plane is fitted ~2x a second and smoothed: in corners the body rolls 2-4 deg, so floor far to the side
+        # reads several cm "high" (3 deg at 1.5 m = 8 cm). Far away a point must stand higher to count.
+        hmin = np.maximum(self.min_obstacle_h, self.obstacle_h_per_m * np.hypot(pts[:, 0], pts[:, 1]))
         ahead = pts[:, 0] - self.bumper_x
         c = 0.5 * math.tan(self.steer) / self.wheelbase * pts[:, 0] ** 2
-        sel = (h > self.min_obstacle_h) & (h < self.max_obstacle_h) & (ahead > -0.05) & (ahead < self.lookahead) & \
+        sel = (h > hmin) & (h < self.max_obstacle_h) & (ahead > -0.05) & (ahead < self.lookahead) & \
               (np.abs(pts[:, 1] - c) < self.half_w) & (dv > 1000.0 * self.guard_min_depth)
         guard = None
         if sel.sum() >= self.guard_min_points:
@@ -218,7 +222,7 @@ class ObstacleNode(Node):
             near = a[self.guard_min_points - 1]          # the nearest distance with enough points behind it (not noise)
             guard = max(0.0, float(near))
         self.guard = guard
-        keep = (h > self.min_obstacle_h) & (h < self.max_obstacle_h) & (pts[:, 0] < self.bumper_x + self.points_range) & (np.abs(pts[:, 1]) < 2.5)
+        keep = (h > hmin) & (h < self.max_obstacle_h) & (pts[:, 0] < self.bumper_x + self.points_range) & (np.abs(pts[:, 1]) < 2.5)
         hdr = msg.header.__class__(stamp=msg.header.stamp, frame_id="base_link")
         self.pub_points.publish(point_cloud2.create_cloud_xyz32(hdr, pts[keep].astype(np.float32)))
         self.publish_limit(guard, stamp)
