@@ -35,6 +35,12 @@ the same network the car would take the sim's camera and drive commands. Both sc
 | `isaac/tools/make_yolo_labels.py` | YOLO-seg dataset from synth frames + real OAK frames (the current model as teacher) |
 | `isaac/wait_topic.py` | waits for `/sim/status` (run_setting.sh); `ros2 topic echo` matched Isaac's topics but received nothing across the two Zenoh versions |
 | `isaac/terrain_dataset1.npz`, `isaac/tools/terrain_from_poses.py` | ground planes (10 cm grid) from the real car's 2,529 dataset1 poses; the sim car follows them (height, pitch, roll) |
+| `isaac/depth_support.py` | drops splat depth points not supported down to the floor (alpha-depth phantoms) |
+| `isaac/track_dataset1_lines.npz` | dash centerline, per-point half width, dash and white line points from the real frames (off-track reference) |
+| `isaac/tools/summarize_runs.py` | one table row per run (laps, reversals per lap, U-turn reversals, off-track, planner events) |
+| `isaac/tools/run_video.py` | camera / costmap / planner video of a run (needs `--save-frames`) |
+| `isaac/tools/filter_swept.py`, `convert_ply.py` | removes floaters in the recording car's swept volume; PLY -> USD |
+| `isaac/tools/linecheck/` | line finder on real vs sim frames at the same poses, night calibration, track width and line map |
 | `isaac/courtyard_align.json` | `tests/courtyard.npz` -> splat world (ICP on the track lines, median 0.19 m) |
 
 ## Running
@@ -46,6 +52,8 @@ ZENOH_CONFIG_OVERRIDE="$ZENOH_ROUTER_CONFIG_OVERRIDE" ros2 run rmw_zenoh_cpp rmw
 ros2 launch ~/team9/ros2/pc/isaac/sim_stack.launch.py  [nav_params:=/path/to/navigation.yaml]
 # Windows PowerShell
 C:\isaacsim\python.bat \\wsl.localhost\Ubuntu-24.04\home\cngamer\team9\ros2\pc\isaac\robocar_isaac.py --headless --start-s 12
+#   the experiments below: --scene C:\Users\cngam\isaac_assets\usd\sim_scene_swept.usda (floaters removed)
+#   night: --night-contrast 0.6 --night-noise 5 (12-08 evening); frames for a video: --save-frames DIR --save-every 4
 # WSL, second shell
 python3 ~/team9/ros2/pc/isaac/run_laps.py --laps 5 --out ~/sim_runs/<label>
 python3 ~/team9/ros2/pc/isaac/tools/bag_metrics.py ~/sim_runs/<label> ~/sim_runs/<label>/bag
@@ -134,12 +142,120 @@ Most reversals are "track lines lost: reversing along own path" in the tight U-t
 `tests/nav_sim_check.py courtyard` (the 2D sim) passes 12/13 but does **not** reproduce the reversals, so
 it cannot be used to tune this.
 
-## Results
+## Night and the planter U-turn (2026-12-08 evening)
 
-(filled in as runs finish; 5 laps per setting, `run_laps.py` + `bag_metrics.py`)
+What the car did that night: in the planter U-turn it lost the white lines, reversed, found them, drove back into
+the same spot at full lock, 3 times in 17 s. The sim had to reproduce that before anything was tuned.
 
-| navigation.yaml | Laps | Reversals/min | Full lock | Min radius | Off-track | Obstacle stops |
-|---|---|---|---|---|---|---|
-| max_lateral_accel 1.5 (before 8330d03) | | | | | | |
-| max_lateral_accel 0.12 (8330d03) | | | | | | |
-| max_lateral_accel 0.2 | | | | | | |
+### What had to change in the sim first
+
+1. **Floaters in the car's own path.** The dataset1 splat was trained from the car's camera, so the space the
+   car's body swept through had no views to remove faint Gaussians (opacity median 0.20). The sim camera saw them
+   as obstacles in the lane (stops at s 15.5 and 16.6). `tools/filter_swept.py` drops low-opacity Gaussians inside
+   the swept volume of the recorded poses (`track_splat_metric_swept.ply` -> `sim_scene_swept.usda`, the scene for
+   every run below).
+2. **Phantom near depth.** Splat depth is alpha-weighted and not normalized: a faint far pixel reads as 0.4-0.7 m
+   away. Real OAK depth has a median of 0 such points per frame, the sim had 56-248. `depth_support.py`
+   (`--depth-support 1`, default) keeps a point at depth d standing above the floor only if the rows between it and
+   the floor row for d also read near d (a real object is supported down to the ground); otherwise it is dropped.
+   With 1 + 2 the car does full laps (no in-lane "blocked: waiting").
+3. **The centerline.** `tests/courtyard.npz` (aligned to the splat) is off the yellow dashes by 0.157 m median,
+   up to 0.48 m in the U-turn, so off-track counts were wrong. `track_dataset1_lines.npz` is built from the real
+   frames instead (`tools/linecheck/track_lines_map.py`: line finder on every 3rd dataset1 frame, projected with the
+   recorded poses and the floor depth; 320k dash points, 596k white line points), centerline = dash center
+   (refined twice, |offset| median 2 mm), half width per point = dash center to white line center:
+   **0.638 m median (p10 0.606, p90 0.710)**, 1.22-1.28 m line center to line center. Off-track = a corner of the
+   car past the center of a white line (`run_laps.py --lines`, `tools/summarize_runs.py`).
+4. **Night camera.** `--night-contrast C --night-noise N` (I' = m + C (I - m) + grain). Calibrated on the real
+   night frames (`tools/linecheck/night_calib.py`): at dataset1 brightness (C 1.0) the sim lines are about as bright
+   as the real ones (slightly harsher); the 12-08 evening (white lines V 88-105 on a floor of 23-66) is
+   **C 0.6, N 5**: the line finder then finds no line in 33% of the U-turn frames, like the car.
+5. **Clock steps.** Windows' time service stepped the clock -1.48 s during one run; chrony slews, so WSL stayed
+   1.6 s behind for the rest of the run, every costmap looked 1.6 s old and the planner stopped ("costmap 1.6 s old:
+   stopped"). That run (C) was repeated. If it happens again: `chronyc makestep` in WSL.
+
+### Line finder in the U-turn at night (real frames + replayed sim poses, `tools/linecheck/`)
+
+- The yellow dashes stay visible when the white lines go: at C 0.6, 2 or more dashes are in view in 92% of the
+  U-turn frames.
+- So a missing white line can be put back from the dashes: `linefind.yellow_edges` chains the dashes in view
+  (nearest first, gaps < 0.7 m, turns < 60 deg) and offsets the chain by the half width on both sides. On the real
+  night frames the virtual line lies **8-12 cm (median) from the real line** where both are seen.
+- Costmap: `virtual_lines` (default false). Virtual cells are walls only where no real line was seen within
+  `virtual_line_clear_m` (0.2 m), and only for `virtual_line_keep_s` (1.5 s) after the last dashes were seen.
+
+### Backing up "0.00 m"
+
+The obstacle node checks the path along the current `/ackermann_cmd` steering. When the car backs up, the steering
+flips, the obstacle is off that path, reads clear, and the back-up ended at once: "backed up 0.00 m" in the car's
+runs 050230 and 054103 and in the sim. `backup_full_distance: true` backs up the whole distance whatever the
+obstacle node says.
+
+### Results: dim night (C 0.6, N 5), 5 laps from s = 12, swept scene
+
+Each row is one run (`~/sim_runs/x_<name>`); off-track = events with a corner past a line center (worst overshoot);
+"in U-turn" = reversals at s 31.5-36.5; backups = "stuck (...): backing up"; nothing tuned in car.yaml.
+
+| navigation.yaml | Laps | Reversals per lap | Rev/min | Rev in U-turn | Full lock | Min radius | Off-track (worst) | Obstacle stops | Lines lost | Backups (0.00 m) | End |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| V: car before 8330d03 (max_lateral_accel 1.5) | 0 | - | 1.9 | 2 | 5% | 0.84 m | 2 (22 cm) | 0 | 2 | 0 (0) | stuck at s=33.3 |
+| A: car today (0.12, back-up ends when clear) | 0 | - | 1.8 | 2 | 6% | 0.84 m | 3 (23 cm) | 0 | 2 | 0 (0) | stuck at s=32.9 |
+| B: A + backup_full_distance | 0 | - | 1.9 | 2 | 9% | 0.84 m | 2 (28 cm) | 0 | 2 | 0 (0) | stuck at s=32.9 |
+| C: B + retrace_min_m 0.8 | 0 | - | 1.8 | 2 | 6% | 0.84 m | 3 (21 cm) | 0 | 2 | 0 (0) | stuck at s=33.0 |
+| D: C + nogo_radius_m 0 | 0 | - | 1.9 | 2 | 3% | 0.84 m | 2 (23 cm) | 0 | 2 | 0 (0) | stuck at s=32.9 |
+| G: B + retrace_keep_trail | 0 | - | 3.8 | 6 | 23% | 0.84 m | 10 (35 cm) | 0 | 6 | 0 (0) | stuck at s=33.4 |
+| E: B + virtual_lines | 5 | [0, 1, 0, 0, 2] | 0.3 | 0 | 14% | 0.84 m | 5 (60 cm) | 2 | 1 | 2 (0) | done (virtual lines in 61% of updates) |
+| E2: E again | 5 | [0, 0, 0, 1, 0] | 0.1 | 0 | 13% | 0.84 m | 4 (11 cm) | 1 | 0 | 1 (0) | done (virtual lines in 64% of updates) |
+| I: E + nogo_radius_m 0 | 5 | [0, 2, 0, 0, 0] | 0.2 | 2 | 13% | 0.84 m | 4 (18 cm) | 2 | 0 | 2 (0) | done (virtual lines in 62% of updates) |
+| F: E + retrace_min_m 0.8 | 5 | [2, 0, 3, 0, 0] | 0.5 | 5 | 13% | 0.84 m | 4 (86 cm) | 3 | 2 | 3 (0) | done (virtual lines in 57% of updates) |
+| H: E + retrace_keep_trail | 4 | [1, 1, 1, 0] | 0.6 | 3 | 14% | 0.84 m | 6 (71 cm) | 4 | 1 | 4 (0) | stuck at s=34.8 (virtual lines in 53% of updates) |
+
+All runs without virtual lines end at the U-turn entry (s 32.9-33.4, where the line finder sees no white line at
+C 0.6) after "no track lines after reversing 0.4 m: stopped" or "lost 3 times in 30 s". `retrace_keep_trail` (G)
+gives the real car's loop exactly: lines lost at 60.5 s, 66.2 s, 71.6 s, found again in between, same spot each
+time, then the 3-in-30-s stop. Backing up further (C, G) does not help: the car comes back to the same place with
+the same view. `nogo_radius_m` 0.15 vs 0 makes no difference without virtual lines (C vs D: both stop before a
+no-go mark matters); with virtual lines (E, E2 vs I) it makes no difference either: 5/5 laps each, 0-2
+reversals. The no-go marks are not what decides the U-turn.
+
+With virtual lines the car still crosses the line on the inside at the U-turn exit (s 33.3-33.5) in some
+laps: 4-5 events per 5 laps, mostly under 20 cm, worst 60-86 cm. That is where the dashes have a gap
+(the junction of the two curves), so both the virtual line and this centerline are least sure there.
+
+### Results: dataset1 brightness (C 1.0), 5 laps
+
+| navigation.yaml | Laps | Reversals per lap | Rev/min | Rev in U-turn | Full lock | Min radius | Off-track (worst) | Obstacle stops | Lines lost | Backups (0.00 m) | End |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A: car today | 1 | [2] | 1.5 | 0 | 18% | 0.84 m | 13 (166 cm) | 6 | 1 | 6 (0) | stuck at s=24.2 |
+| E: B + virtual_lines | 5 | [1, 4, 0, 1, 4] | 1.0 | 0 | 24% | 0.84 m | 0 | 10 | 0 | 10 (0) | done (virtual lines in 61% of updates) |
+
+Today's car (A) failed elsewhere at normal brightness: at the start of the top-left curve (s 24.2) the outer white
+line has a gap in the paint; the corridor slid out through it and the car went into the planter (8 off-track,
+stuck nose-in). With virtual lines the dashes close the gap: 5 laps, 0 off-track.
+
+### Sim vs the real car (validation)
+
+| | Real (12-08 AUTO 0.4 m/s) | Sim, today's car at dim night (V, A) |
+|---|---|---|
+| Min turn radius | 0.84 m (tape), 0.83 m (bags) | 0.84 m |
+| Where it fails | planter U-turn, lines lost | planter U-turn entry, s 32.9-33.4, lines lost |
+| Loop | reverse ~0.5 m, full lock into the same spot, 3x in 17 s | A: once, then "after reversing 0.4 m: stopped"; with `retrace_keep_trail` (G): 3x in 11 s |
+| Reversals/min | 2.1-8.5 | 1.8-1.9 (V, A), 3.8 (G) |
+| Full lock | 11.6-35% | 3-9% (V-D), 23% (G); 14-24% with virtual lines |
+
+The sim reproduces the failure (where, why, the loop); the counts per minute are lower because the sim run stops
+after the first loop instead of being put back on the track by hand.
+
+### What to try on the car (sim only so far: needs a track test)
+
+1. `virtual_lines: true`. The only change that got past the U-turn at night (E, E2, I, F 5/5 each, H 4/5, vs 0 laps
+   for every setting without it) and it also fixed the paint gap at s 24.2 at normal brightness.
+2. `backup_full_distance: true` (fixes "backed up 0.00 m"; no effect on the U-turn).
+3. `nogo_radius_m`: 0.15 or 0, no difference in the sim (I vs E, E2; D vs C).
+4. Not worth it: `retrace_min_m: 0.8` (no laps gained, F has more reversals than E), `retrace_keep_trail`
+   (reproduces the loop, H 4/5).
+
+The committed navigation.yaml keeps today's car behavior (virtual_lines false, backup_full_distance false,
+retrace_min_m 0, retrace_keep_trail false); the experiment files are in `~/sim_runs/params/`.
+
+max_lateral_accel 1.5 (V) vs 0.12 (A): no difference at night; both stop at the U-turn entry.
