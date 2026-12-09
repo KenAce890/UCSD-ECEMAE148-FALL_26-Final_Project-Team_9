@@ -390,3 +390,28 @@ car too, and the virtual edges). Setting `y_drop_standing` (default on).
 **Next: the wait after 2 back-ups.** The planner leaves "blocked: waiting for the way to clear" only when the corridor is open
 AND nothing is within slow_m (0.46 m) straight ahead (steer 0). Stopped pointing at a chair beside an open 0.7 m lane, the
 chair reads 0.42 m straight ahead forever.
+
+**Real-size chairs.** The chair splats were bigger than the real chairs (colliders 0.68 x 0.59 m green, 0.79 x 0.68 m
+orange; real 0.53 m): scaled across to 0.53 m, height kept (`sim_scene_real2_combo.usda`). E, 5 laps: **2 laps, never over a
+line**, stuck at the green chair on lap 3.
+
+**Why it stalls at the green chair: the right line is missing beside it.** The costmap's live view (camera with the found
+line pixels, saved for the run) shows the right white line beside the chair not found at all at night (faint, in the
+chair's shadow), and the planner's corridor replayed on the recorded costmap is open past where that line must be, up to
+1.2 m right of the car: the free floor outside the track counted as corridor. The planner steered right toward / around
+the outside of the chair (car at -32 deg to the track), then stood pointing at the line with the chair beside it.
+A tried "leave the wait at 0.26 m" (`wait_release_m`) gave 2 laps but drove ~2 m off the track around the outside of the
+chair on lap 3: dropped.
+
+**Fix: `one_line_bound_m` (planner, default -1 = off, as before).** With one line found in a row of the corridor, the car's
+center stays within track width - this of it; with none in a row, the last row's edges hold (a dash gap, a shadow or an
+object hiding the paint no longer opens the corridor). Sim setting 0.19 (half the car + margin).
+
+| E, real layout, real-size chairs | laps | reversals / lap | rev/min | obstacle stops | off-track (worst) | end |
+|---|---|---|---|---|---|---|
+| without | 2 | 2, 6 | 2.3 | 9 | 1 (0 cm) | lap 3, green chair |
+| `one_line_bound_m: 0.19` | 3 | 1, 2, 1 | 1.0 | 6 | 2 (11 cm, lap 3) | lap 4, green chair |
+
+**Stopping and backing up (E, real-size chairs, 10 stops):** the stop came with the bumper 0.10-0.18 m from the obstacle
+(target 6 in = 0.155 m); each back-up drove its whole distance, 0.29-0.37 m (to ~1.5 ft away); never touched: closest
+0.078 m, while turning close past a chair at walking speed.

@@ -37,8 +37,14 @@ class GridView:
 
 
 class Corridor:
-    def __init__(self, n=25, ds=0.1, scan_w=1.2, track_w=1.13, center_gain=0.6, keep_middle=0.08, wheelbase=0.33, max_steer=0.33):
+    def __init__(self, n=25, ds=0.1, scan_w=1.2, track_w=1.13, center_gain=0.6, keep_middle=0.08, wheelbase=0.33, max_steer=0.33,
+                 one_line_bound=-1.0):
         self.n, self.ds, self.scan_w, self.track_w = n, ds, scan_w, track_w
+        # only one line found across the path: the car's center stays within track width - this of it (< 0: no bound).
+        # The other line can be missing where it is: faint at night, in an obstacle's shadow or hidden by it. Unbounded,
+        # the "free" floor past it counted as corridor: around the outside of a chair on the line and off the track
+        # (Isaac 2026-12-09, dataset2 layout). See planner_node one_line_bound_m.
+        self.one_line_bound = one_line_bound
         self.center_gain, self.keep_middle, self.L, self.max_steer = center_gain, keep_middle, wheelbase, max_steer
         self.side, self.side_t = 0, 0.0
 
@@ -50,6 +56,7 @@ class Corridor:
         lb, ub, yref = np.zeros(N + 1), np.zeros(N + 1), np.zeros(N + 1)
         px[0], py[0], ph[0] = x0, y0, yaw0
         blocked_at, walls_seen, prev = None, 0, 0.0
+        last_lo = last_hi = None
         k_lim = 0.8 * math.tan(self.max_steer) / self.L * ds
         side_votes = []
         for k in range(N + 1):
@@ -70,6 +77,16 @@ class Corridor:
                  lw - self.track_w / 2 if lw is not None else rw + self.track_w / 2 if rw is not None else 0.0)
             # free stretch across the path, between the walls
             inside = free & (offs < (lw if lw is not None else np.inf)) & (offs > (rw if rw is not None else -np.inf))
+            if self.one_line_bound >= 0:
+                # edges for the car's center: a line seen, or track width from the one seen, or (none in this row) the
+                # last row's, so a gap in the paint (dash gaps, shadow, hidden by an object) doesn't open the corridor
+                lo_b = rw if rw is not None else (lw - self.track_w + self.one_line_bound if lw is not None else last_lo)
+                hi_b = lw if lw is not None else (rw + self.track_w - self.one_line_bound if rw is not None else last_hi)
+                if lo_b is not None:
+                    inside &= offs > lo_b
+                if hi_b is not None:
+                    inside &= offs < hi_b
+                last_lo, last_hi = lo_b, hi_b
             rs = [(offs[a], offs[b]) for a, b in runs(inside) if offs[b] - offs[a] >= 0.0]
             if k < 3:                                  # under the car: it is where it is
                 lb[k], ub[k] = -0.3, 0.3

@@ -99,7 +99,10 @@ class Planner(Node):
         self.nogo = []                                 # (x, y, t)
 
         self.mpc = SpatialMPC(n=self.n, ds=self.ds, u_max=math.tan(self.max_steer) / self.L)
-        self.corr = Corridor(self.n, self.ds, self.scan_w, self.track_w, self.center_gain, self.keep_middle, self.L, self.max_steer)
+        # one line in view: the corridor ends this far inside where the other line must be (track width away). < 0: off (as before)
+        self.one_line_bound = P("one_line_bound_m", -1.0)
+        self.corr = Corridor(self.n, self.ds, self.scan_w, self.track_w, self.center_gain, self.keep_middle, self.L, self.max_steer,
+                             self.one_line_bound)
         self.cost = self.walls = None
         self.speed = 0.0
         self.nearest = {"bumper_m": 99.0, "label": "", "limit": 99.0}
