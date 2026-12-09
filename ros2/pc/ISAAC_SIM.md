@@ -523,3 +523,10 @@ the car's values) and /costmap/status counts `single_dash_rejected`, `dashes_kep
 **The day dash, corrected:** the near dash read as a white line by day (above) is the splat, not the line finder: at
 s 22 the splat's dash is washed out to cream (saturation 58, the yellow test needs 60); on the real day frames
 (T7 linebench ds2_00659, ds2_01379) the near dashes are well saturated and stay dashes. No line-finder change.
+
+More runs on the same question (U-turn layout, dim night, Nano cap, E3 + ee0e7ce): `virtual_dash_min_single_m` 0.15
+(car) 2 runs: 1.0 / 1.5 rev/min, 4 (62 cm) / 9 (64 cm) off-track, 28-31 % virtual; **0.08**: 1.0 rev/min, 3 (7 cm),
+54 %; **0**, 2 runs: 0.6 / 0.7 rev/min, 0 in the U-turn, **0 / 0 off-track**, 55-56 %. Obstacle layout at 0: 5/5,
+4 (12 cm) off-track vs 6 (22 cm), no lost lines vs 6, but 11 obstacle stops vs 2. Person test with the car's E3 (no
+one_line_bound): 2/2, stopped 0.50 m, drove on ~1.5 s after the person left. The car's stadium sim decides between 0
+and 0.08 (the rule was added for its carpet slivers).
