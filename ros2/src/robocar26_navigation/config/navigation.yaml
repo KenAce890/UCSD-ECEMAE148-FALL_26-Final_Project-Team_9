@@ -87,6 +87,7 @@ planner:
     backup_steer: 0.25
     stuck_s: 0.8
     backup_full_distance: true   # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
+    backup_line_check: false     # true: back-up steering whose reversing arc keeps the car off the line cells (Isaac test D)
                                  # did at once (the obstacle node's path follows the steering, and backing up flips it):
                                  # "backed up 0.00 m" on the car (2026-12-08 runs 050230, 054103) and in the sim
     costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)

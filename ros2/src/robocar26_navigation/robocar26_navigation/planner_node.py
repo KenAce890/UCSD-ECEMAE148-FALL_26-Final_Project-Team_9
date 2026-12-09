@@ -66,6 +66,10 @@ class Planner(Node):
         self.backup_speed = P("backup_speed", 0.25)
         self.backup_max_s = P("backup_max_s", 4.0)
         self.backup_steer = P("backup_steer", 0.25)
+        # back-up steering checked against the track lines: of backup_steer, half, 0, and the other way, the first whose
+        # reversing arc keeps the car's outline off the line cells (backup_steer alone took the car's edge 3-7 cm
+        # over the line backing away from a barrier, Nano stadium sim 2026-12-09). false = always backup_steer.
+        self.backup_line_check = P("backup_line_check", False)
         self.stuck_s = P("stuck_s", 0.8)
         self.backup_full = P("backup_full_distance", False)   # false: stop backing up as soon as the obstacle reads clear
         self.person_wait_m = P("person_wait_m", 1.0)      # a person this close near the path: stop and wait
@@ -220,7 +224,7 @@ class Planner(Node):
             if gone >= b["dist"] or clear or now - b["t"] > self.backup_max_s:
                 self.mode, self.mode_t = "pause", now
                 return self.send(0.0, 0.0, f"backed up {gone:.2f} m")
-            return self.send(-self.backup_speed, -b["side"] * self.backup_steer, f"backing up {gone:.2f}/{b['dist']:.2f} m")
+            return self.send(-self.backup_speed, b["steer"], f"backing up {gone:.2f}/{b['dist']:.2f} m")
         if self.mode == "pause":
             if now - self.mode_t < 0.7:
                 return self.send(0.0, 0.0, "replanning")
@@ -277,6 +281,9 @@ class Planner(Node):
             self.mode = "backup"
             self.backups.append(now)
             self.backup = {"x": x0, "y": y0, "t": now, "dist": dist, "side": self.corr.side or 1}
+            self.backup["steer"] = -self.backup["side"] * self.backup_steer
+            if self.backup_line_check:
+                self.backup["steer"] = self.backup_steer_clear(x0, y0, yaw0, dist + 0.1, self.backup["steer"])
             self.stopped_since = None
             return self.send(0.0, 0.0, f"stuck ({near['label'] or 'blocked'} {near['bumper_m']:.2f} m): backing up {dist:.2f} m")
 
@@ -372,6 +379,27 @@ class Planner(Node):
         bx, by = d.bbox.center.position.x, d.bbox.center.position.y
         c, s_ = math.cos(yaw0), math.sin(yaw0)
         self.person_xy = (x0 + c * bx - s_ * by, y0 + s_ * bx + c * by, max(0.35, d.bbox.size.y / 2 + 0.15))
+
+    def backup_steer_clear(self, x0, y0, yaw0, dist, pref):
+        """steering for backing up dist m: pref, pref/2, 0, -pref/2, -pref, the first whose arc keeps the car's outline
+        (corners and side midpoints) off line cells; else the one touching the fewest."""
+        if self.walls is None:
+            return pref
+        ox = np.array([-0.07, -0.07, self.bumper_x, self.bumper_x, 0.17, 0.17])
+        oy = np.array([-self.half_w, self.half_w, -self.half_w, self.half_w, -self.half_w, self.half_w])
+        best, best_n = pref, None
+        for st in (pref, pref / 2, 0.0, -pref / 2, -pref):
+            x, y, yaw, n = x0, y0, yaw0, 0
+            for _ in range(int(dist / 0.05) + 1):
+                x, y = x - 0.05 * math.cos(yaw), y - 0.05 * math.sin(yaw)
+                yaw -= 0.05 / self.L * math.tan(st)
+                c, s_ = math.cos(yaw), math.sin(yaw)
+                n += int((self.walls.sample(x + c * ox - s_ * oy, y + s_ * ox + c * oy) >= 100).sum())
+            if n == 0:
+                return st
+            if best_n is None or n < best_n:
+                best, best_n = st, n
+        return best
 
     def in_plan_way(self, p):
         """p = (x, y, r) in odom within the car's half width + 0.1 m of the planned path's first 2 m."""

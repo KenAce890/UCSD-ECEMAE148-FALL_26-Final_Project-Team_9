@@ -456,3 +456,21 @@ systemd scope with that much CPU (PC cores) and memory, and logs CPU / throttlin
 Nano's line-finder benchmark (`/mnt/t7/robocar/linebench`) takes 10.6 ms/frame on the Nano (d167303) and 2.85 ms on
 this PC (Ryzen 7 9800X3D), so a PC core ~ 3.7 Nano cores; with VIGS running ~3.5 of the Nano's 6 cores are left for
 driving. The person run above (2/2) ran under this cap.
+
+### Barrier across the track (test D from the car, 2026-12-09)
+
+6 red cones across the straight at s 18.5 (`sim_scene_barrier_combo.usda`), dim night, Nano cap, 1 lap attempt each:
+
+| Planner | Stops (bumper at the decision) | Backed up | Then | Car middle, max off center | Off-track |
+|---|---|---|---|---|---|
+| E8 (car's back-up: steer 0.25 rad away from the side) | 2 (blocked, 0.17 m) | 0.32, 0.30 m | "blocked: waiting for the way to clear" | 0.10 m | 0 |
+| E8 + `backup_line_check: true` | 2 (0.11, 0.08 m) | 0.35, 0.38 m | waiting | 0.04 m | 0 |
+
+On this straight the back-up stays ~0.4 m inside the lines either way; the Nano stadium sim's 3-7 cm overshoot does
+not show here. `backup_line_check` (default off) picks the back-up steering (0.25, 0.12, 0, the other way) whose
+reversing arc keeps the car's outline off the line cells; it costs one short arc check per back-up.
+
+**Two harness bugs found on the way:** a capped run's `$!` was the load sampler's, so the stack outlived the run and
+the next run had 2-5 planners and EKFs at once (fixed in run_setting.sh; the 5-lap night run above ran alone). And
+with a second EKF the costmap's grid shift got a jump larger than the grid, wrapped its slice indices and the node
+died; `Grid.follow` now clears and recenters on such a jump (could also happen on the car after an EKF/VO reset).

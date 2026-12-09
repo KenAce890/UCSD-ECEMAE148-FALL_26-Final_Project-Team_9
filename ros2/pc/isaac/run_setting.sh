@@ -13,7 +13,7 @@ OUT=~/sim_runs/$LABEL; mkdir -p "$OUT"
 cp "$PARAMS" "$OUT/navigation.yaml"; (cd "$HERE" && git log -1 --format="%H %s" && git status --short) > "$OUT/git.txt"
 WINOUT=$(wslpath -w "$OUT")
 SCRIPT='\\wsl.localhost\Ubuntu-24.04'$(echo "$HERE/robocar_isaac.py" | tr / '\\')
-ros2 daemon stop > /dev/null 2>&1
+timeout 15 ros2 daemon stop > /dev/null 2>&1   # it hung for minutes once (2026-12-09)
 if ! ss -ltn | grep -q "127.0.0.1:7447 "; then
   ZENOH_CONFIG_OVERRIDE="$ZENOH_ROUTER_CONFIG_OVERRIDE" setsid ros2 run rmw_zenoh_cpp rmw_zenohd > "$OUT/zenohd.log" 2>&1 &
   ROUTER=$!; sleep 2
@@ -34,9 +34,10 @@ if [ -n "${NANO_CPU:-}" ]; then
   UNIT=robocar-stack-$$
   setsid python3 "$HERE/../nn_sim.py" --model ~/models/robocar26_yolo11n_seg_256x416.onnx > "$OUT/nn_sim.log" 2>&1 &
   NN=$!
-  setsid systemd-run --user --scope -q --unit=$UNIT -p CPUQuota=$(python3 -c "print(int(round(${NANO_CPU} * 100)))")% \
+  setsid systemd-run --user --scope -q --unit=$UNIT -p TimeoutStopSec=5 -p CPUQuota=$(python3 -c "print(int(round(${NANO_CPU} * 100)))")% \
     -p MemoryMax=${NANO_MEM:-3.5G} -p MemorySwapMax=0 \
     ros2 launch "$HERE/sim_stack.launch.py" nav_params:="$PARAMS" nn:=false > "$OUT/stack.log" 2>&1 &
+  STACK=$!                                    # (before the load sampler below: its $! is not the stack)
   echo "   (Nano cap: ${NANO_CPU} PC cores, ${NANO_MEM:-3.5G})"
   # every 5 s: CPU used (PC cores), time throttled by the cap, memory (nano_load.csv)
   ( CG=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/app.slice/$UNIT.scope
@@ -51,8 +52,8 @@ if [ -n "${NANO_CPU:-}" ]; then
     done ) &
 else
   setsid ros2 launch "$HERE/sim_stack.launch.py" nav_params:="$PARAMS" > "$OUT/stack.log" 2>&1 &
+  STACK=$!
 fi
-STACK=$!
 sleep 8
 echo "== [$LABEL] $LAPS laps  $(date +%T)"
 python3 "$HERE/run_laps.py" --laps "$LAPS" --out "$OUT" 2>&1 | tee "$OUT/run_laps.log" | grep -E "^lap|^ready|stuck|over|no /"
@@ -62,13 +63,15 @@ if [ -n "${NANO_CPU:-}" ]; then              # what the capped stack used (CPU o
 import sys, numpy as np
 d = np.genfromtxt(sys.argv[1], delimiter=",", skip_header=2)   # first row = since start
 d = d.reshape(-1, 4)
-print("cap %s PC cores: CPU mean %.2f, p95 %.2f cores; throttled %.0f%% of the time (mean); memory peak %.0f MB"
-      % (sys.argv[2], d[:, 1].mean(), np.percentile(d[:, 1], 95), 100 * d[:, 2].mean(), d[:, 3].max()))
+print("cap %s PC cores: CPU mean %.2f, p95 %.2f cores; throttled %.2f s per s (mean, summed over threads); memory peak %.0f MB"
+      % (sys.argv[2], d[:, 1].mean(), np.percentile(d[:, 1], 95), d[:, 2].mean(), d[:, 3].max()))
 PY
   cat "$OUT/nano_cap.txt"
   kill -INT -- -$NN 2>/dev/null
 fi
 kill -INT -- -$STACK 2>/dev/null; sleep 3; kill -KILL -- -$STACK 2>/dev/null
+# capped: everything left in the scope (a stack left running drove the next run's car too: 2026-12-09)
+[ -n "${UNIT:-}" ] && timeout 20 systemctl --user kill -s KILL "$UNIT" 2>/dev/null
 # timeout: `pub --once` waits for a subscriber, and after the first one Isaac has gone
 for i in 1 2 3; do timeout 10 ros2 topic pub --once /sim/shutdown std_msgs/msg/Bool "{data: true}" > /dev/null 2>&1; done
 for i in $(seq 60); do kill -0 $ISAAC 2>/dev/null || break; sleep 1; done
