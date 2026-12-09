@@ -176,6 +176,68 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             "yellow": full_yellow}
 
 
+def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_start=1.5, max_turn_deg=60.0):
+    """Where the two track edges should be, from the yellow center dashes alone: the dashes are chained into the
+    center line (nearest dash first; a gap > max_gap or a kink > max_turn_deg ends the chain), and the edges are
+    `half` (half the track width) to its left and right, at right angles to it (so they bend with it in a curve),
+    from the first dash to `extend` past the last. One dash in view: its own long axis gives the direction.
+    For the faded-line case (courtyard U-turn at night, 2026-12-08: dashes kept in 92% of the real U-turn frames,
+    3+ in 84%, out to ~1.8 m; the white lines dim). P: floor point per pixel (base_link), yellow: kept dash pixels.
+    Returns ((N, 2) left-edge points, (M, 2) right-edge points) in base_link, or None."""
+    if yellow is None or not yellow.any():
+        return None
+    n, lab = cv2.connectedComponents(yellow.reshape(h, w).astype(np.uint8), connectivity=8)
+    labs = lab.ravel()
+    dashes = []
+    for k in range(1, n):
+        q = P[labs == k][:, :2]
+        q = q[np.isfinite(q).all(1)]
+        if len(q) < 4:
+            continue
+        c = q.mean(0)
+        ev, evec = np.linalg.eigh(np.cov((q - c).T))
+        d = evec[:, -1]
+        if d @ c < 0:                                   # pointing away from the car
+            d = -d
+        dashes.append((c, d))
+    if not dashes:
+        return None
+    dashes.sort(key=lambda cd: float(np.hypot(*cd[0])))
+    if np.hypot(*dashes[0][0]) > max_start:
+        return None
+    chain = [dashes[0]]
+    for c, d in dashes[1:]:
+        pc, pd = chain[-1]
+        g = c - pc
+        gl = float(np.hypot(*g))
+        if gl > max_gap:
+            break
+        if len(chain) > 1:
+            prev = pc - chain[-2][0]
+            cosang = float(prev @ g / max(1e-6, np.hypot(*prev) * gl))
+            if cosang < np.cos(np.radians(max_turn_deg)):
+                break
+        chain.append((c, d))
+    C = np.array([c for c, _ in chain])
+    if len(C) == 1:
+        T = np.array([chain[0][1]])
+    else:                                               # tangent at each dash from its neighbors in the chain
+        T = np.gradient(C, axis=0)
+        T /= np.maximum(np.linalg.norm(T, axis=1, keepdims=True), 1e-6)
+    # center line samples: back half a dash before the first, along the chain, `extend` past the last
+    pts, tans = [C[0] - T[0] * 0.15], [T[0]]
+    for i in range(len(C) - 1):
+        m = max(2, int(np.hypot(*(C[i + 1] - C[i])) / step))
+        for a in np.linspace(0, 1, m, endpoint=False):
+            t = (1 - a) * T[i] + a * T[i + 1]
+            pts.append((1 - a) * C[i] + a * C[i + 1]); tans.append(t / max(1e-6, np.hypot(*t)))
+    for a in np.arange(0, extend + 1e-6, step):
+        pts.append(C[-1] + T[-1] * a); tans.append(T[-1])
+    pts, tans = np.array(pts), np.array(tans)
+    nrm = np.stack([-tans[:, 1], tans[:, 0]], 1)        # left of the direction of travel
+    return pts + half * nrm, pts - half * nrm
+
+
 def pair_with_yellow(hsv, P, floor, line, h, w, p):
     """The track = two solid white lines with the yellow dashed center line between them. When yellow dashes are in
     view, a white stroke is a track edge only if dashes run alongside it at about half the track width (other white

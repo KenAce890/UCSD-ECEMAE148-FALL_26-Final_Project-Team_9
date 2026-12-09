@@ -37,6 +37,13 @@ costmap_node:
     yellow_s_above_floor: 35     # ... and this much more saturated than the floor around it (warm night lamps make
     yellow_local_px: 25          #     the whole floor yellowish), within this window
     offtrack_cost: 70
+    # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
+    # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
+    virtual_lines: false
+    virtual_line_offset_m: 0.61  # dash center to line center: 0.61 m on the real night frames (1.13 above = inner paint edges)
+    virtual_line_extend_m: 0.4   # past the last dash in view
+    virtual_line_keep_s: 1.5
+    virtual_line_clear_m: 0.2    # no virtual line within this of a real one
     image_width: 320
     line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving
     prior_map: false             # true: start with the saved lines as walls
@@ -68,10 +75,15 @@ planner:
     backup_max_s: 4.0
     backup_steer: 0.25
     stuck_s: 0.8
+    backup_full_distance: false  # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
+                                 # did at once (the obstacle node's path follows the steering, and backing up flips it):
+                                 # "backed up 0.00 m" on the car (2026-12-08 runs 050230, 054103) and in the sim
     costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)
     lines_lost_stop_s: 1.5       # (3.0 tried 2026-12-08: no fewer reversals, only longer blind driving) no track line seen ahead this long -> reverse along own path until seen again
                                  # (2.5 s + holding the turn was tried 2026-12-08: in the courtyard sim it circled off the track)
     retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
     retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
+    retrace_min_m: 0.0           # reverse at least this far before driving on (0 = as soon as a line is seen)
+    retrace_keep_trail: false    # lines found again: keep the older path, so a retrace right after can back up past this one
     nogo_radius_m: 0.15          # where it drove off with no lines in view: marked blocked (EKF position) ...
     nogo_keep_s: 900.0           # ... for 15 min, so it doesn't take that way again

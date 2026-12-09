@@ -43,7 +43,7 @@ from vision_msgs.msg import Detection2DArray
 from robocar26_perception.yolo_seg import NN_H, NN_W
 
 from .common import geometry, raw_stamp, stamp_s, tf_to_rt
-from .linefind import floor_lines, pixel_rays
+from .linefind import floor_lines, pixel_rays, yellow_edges
 
 
 class Grid:
@@ -107,6 +107,16 @@ class CostmapNode(Node):
                    "median_px": P("line_median_px", 3),
                    "y_pair_tol_m": P("yellow_pair_tol_m", 0.22), "y_pair_frac": P("yellow_pair_frac", 0.5)}
         self.offtrack_cost = P("offtrack_cost", 70)
+        # a white line not found (faded, dim at night) but the yellow center dashes are: put the missing edge where
+        # it must be, half a track width beside the dashes. Short-lived (virtual_line_keep_s), never where a real
+        # line is (within virtual_line_clear_m). See linefind.yellow_edges.
+        self.virtual_on = P("virtual_lines", False)
+        self.virtual_keep_s = P("virtual_line_keep_s", 1.5)
+        self.virtual_clear_m = P("virtual_line_clear_m", 0.2)
+        self.virtual_extend_m = P("virtual_line_extend_m", 0.4)
+        # dash center to white-line center: 0.61 m on the real night frames (line centers 1.22 m apart; track_width_m
+        # 1.13 is between the paint's inner edges), 0.63 around the planter U-turn
+        self.virtual_offset = P("virtual_line_offset_m", 0.61)
         self.img_w = P("image_width", 320)            # work at this width (color is scaled down)
         self.prior_path = P("line_map", "/data/maps/lines.npz")
         self.use_prior = P("prior_map", False)
@@ -126,7 +136,7 @@ class CostmapNode(Node):
         self.lf["bumper_x"] = self.bumper_x
         self.inscribed = g["width"] / 2 + self.margin
         self.grid = Grid(self.size_m, self.res)
-        for k in ("walls", "obstacles", "offtrack", "seen"):
+        for k in ("walls", "obstacles", "offtrack", "seen", "virtual"):
             self.grid.add(k)
         gn = int(self.global_size / self.res)
         self.lines_map = np.zeros((gn, gn), np.float32)      # map frame, centered on the map origin
@@ -282,6 +292,19 @@ class CostmapNode(Node):
             self.update("offtrack", oc, np.setdiff1d(on, oc, assume_unique=True))
         G.layers["seen"].ravel()[seen] = 1.0
         G.layers["seen"].ravel()[oh] = 1.0
+        if self.virtual_on:
+            ed = yellow_edges(P, r.get("yellow"), h, w, self.virtual_offset, extend=self.virtual_extend_m)
+            self.stats["virtual"] = 0
+            if ed is not None:
+                e = np.vstack(ed)
+                ew = e @ Rw[:2, :2].T + tw[:2]
+                vc = G.cells(ew[:, 0], ew[:, 1])
+                real = (G.layers["walls"] > self.thr["walls"]).astype(np.uint8)
+                k = 2 * int(round(self.virtual_clear_m / self.res)) + 1
+                near_real = cv2.dilate(real, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))).ravel() > 0
+                vc = vc[~near_real[vc]]
+                G.layers["virtual"].ravel()[vc] = time.monotonic()      # last time seen as an edge
+                self.stats["virtual"] = int(len(vc))
         self.update_line_map(P[line], P[floor & ~line], stamp)
         cost = self.publish(stamp)
         if self.view_port and self.viewers > 0 and time.monotonic() - self.view_t > 0.2:   # only while watched
@@ -363,6 +386,12 @@ class CostmapNode(Node):
     def publish(self, stamp):
         L = self.grid.layers
         walls = L["walls"] > self.thr["walls"]
+        if self.virtual_on:
+            virt = (time.monotonic() - L["virtual"]) < self.virtual_keep_s
+            if virt.any():
+                k = 2 * int(round(self.virtual_clear_m / self.res)) + 1
+                near_real = cv2.dilate(walls.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+                walls = walls | (virt & ~near_real)
         prior = self.prior_walls(stamp)
         if prior is not None:
             walls |= prior & (L["walls"] > -1.0)        # saved lines, unless seen clearly free now
@@ -459,7 +488,8 @@ class CostmapNode(Node):
             "wall_cells": int((L["walls"] > self.thr["walls"]).sum()),
             "obstacle_cells": int((L["obstacles"] > self.thr["obstacles"]).sum()),
             "offtrack_cells": int((L["offtrack"] > self.thr["offtrack"]).sum()),
-            "line_map_cells": int((self.lines_map > self.thr["walls"]).sum()), "prior": self.prior is not None})))
+            "line_map_cells": int((self.lines_map > self.thr["walls"]).sum()), "prior": self.prior is not None,
+            "virtual_cells": int(self.stats.get("virtual", 0))})))
         self.stats["frames"] = 0
 
 

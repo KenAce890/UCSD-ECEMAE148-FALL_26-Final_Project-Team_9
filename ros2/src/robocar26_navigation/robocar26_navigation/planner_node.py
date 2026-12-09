@@ -66,6 +66,7 @@ class Planner(Node):
         self.backup_max_s = P("backup_max_s", 4.0)
         self.backup_steer = P("backup_steer", 0.25)
         self.stuck_s = P("stuck_s", 0.8)
+        self.backup_full = P("backup_full_distance", False)   # false: stop backing up as soon as the obstacle reads clear
         self.person_wait_m = P("person_wait_m", 1.0)      # a person this close near the path: stop and wait
         self.enabled = P("enabled", False)
         # hold-to-drive: > 0 = on only while /autonomy/enable true keeps arriving (gamepad RB held, 20/s); off this
@@ -82,6 +83,9 @@ class Planner(Node):
         self.lost_stop_s = P("lines_lost_stop_s", 1.5)
         self.retrace_speed = P("retrace_speed", 0.3)
         self.retrace_max_m = P("retrace_max_m", 2.5)
+        # reverse at least this far before "lines found again" counts (0 = drive on as soon as a line is seen)
+        self.retrace_min_m = P("retrace_min_m", 0.0)
+        self.retrace_keep_trail = P("retrace_keep_trail", False)
         self.lines_lost_since = None
         self.trail = collections.deque(maxlen=120)     # own path (odom), every 5 cm while driving forward
         self.retrace = None
@@ -170,7 +174,12 @@ class Planner(Node):
         if self.mode == "backup":
             b = self.backup
             gone = math.hypot(x0 - b["x"], y0 - b["y"])
-            if gone >= b["dist"] or near["bumper_m"] >= self.slow_m or now - b["t"] > self.backup_max_s:
+            # not "until the obstacle reads far enough": the obstacle node checks the path for the CURRENT steering,
+            # and backing up flips it, so the thing in front drops out of the checked path at once and reads clear
+            # without the car having moved ("backed up 0.00 m", then stuck again: real car 2026-12-08 runs 050230 and
+            # 054103, and the sim at the planter). dist was computed to reach slow_m; it is driven in full.
+            clear = (not self.backup_full) and near["bumper_m"] >= self.slow_m     # the old rule (backup_full_distance: false)
+            if gone >= b["dist"] or clear or now - b["t"] > self.backup_max_s:
                 self.mode, self.mode_t = "pause", now
                 return self.send(0.0, 0.0, f"backed up {gone:.2f} m")
             return self.send(-self.backup_speed, -b["side"] * self.backup_steer, f"backing up {gone:.2f}/{b['dist']:.2f} m")
@@ -181,8 +190,15 @@ class Planner(Node):
             self.mode = "wait" if len(self.backups) >= 2 else "follow"
         if self.mode in ("retrace", "lost"):
             walls_now = self.corr.build(self.walls, self.cost, x0, y0, yaw0)[-1]
-            if walls_now >= 2:                         # lines in view again: drive on
-                self.mode, self.lines_lost_since, self.trail = "follow", None, collections.deque(maxlen=120)
+            if walls_now >= 2 and self.retrace["gone"] >= self.retrace_min_m:   # lines in view again: drive on
+                # keep the path not reversed over yet (older history): if the lines are lost again right away, the
+                # next retrace can go back past where this one stopped. Cleared, the second try only had the ~0.4 m
+                # driven since and gave up ("no track lines after reversing 0.4 m": the real car's "backs up only
+                # ~0.5 m, full lock into the same spot", sim 2026-12-08)
+                keep = collections.deque(maxlen=120)
+                if self.retrace_keep_trail:
+                    keep.extend((qx, qy, False) for qx, qy in reversed(self.retrace["pts"]))
+                self.mode, self.lines_lost_since, self.trail = "follow", None, keep
                 return self.send(0.0, 0.0, "track lines found again: driving on")
             if self.mode == "lost":
                 return self.send(0.0, 0.0, "no track lines: stopped (put the car back on the track)")
