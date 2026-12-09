@@ -179,7 +179,8 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
 
 
 def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_start=1.5, max_turn_deg=60.0,
-                 min_elong=2.0, max_axis_deg=45.0):
+                 min_elong=2.0, max_axis_deg=45.0, max_dash_len=0.6, max_dash_w=0.25, lines_xy=None, near_line=0.25,
+                 min_dash_len=0.05, min_single_len=0.15, stats=None):
     """Where the two track edges should be, from the yellow center dashes alone: the dashes are chained into the
     center line (nearest dash first; a gap > max_gap or a kink > max_turn_deg ends the chain), and the edges are
     `half` (half the track width) to its left and right, at right angles to it (so they bend with it in a curve),
@@ -190,6 +191,16 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
     `min_elong` long): a yellowish blob beside the center line (lamp light on a white line) is not linked across the road.
     For the faded-line case (courtyard U-turn at night, 2026-12-08: dashes kept in 92% of the real U-turn frames,
     3+ in 84%, out to ~1.8 m; the white lines dim). P: floor point per pixel (base_link), yellow: kept dash pixels.
+    A "dash" longer than `max_dash_len` or wider than `max_dash_w` (m) is not paint: the border of orange-brown
+    ground beside the track (the stadium sim's carpet; brick, mulch, soil in the courtyard) is more saturated than the
+    gray track and in the yellow hue range, one long stripe along the track: chained as a center line it put a
+    virtual line in the middle of the track (Nano stadium sim 2026-12-09: 9/13, blocked 235 of 291 updates).
+    The same ground can also leave a thin dash-sized sliver right along a white line (more saturated than the track
+    beside it): a "dash" within `near_line` (m) of a white line pixel (`lines_xy`, (K, 2) base_link) is not one; the
+    real center dashes are ~0.56 m from either line. (Also lamp light on a white line.)
+    Specks shorter than `min_dash_len` are dropped; one dash alone sets the direction only if at least `min_single_len`
+    long (a 5-11 cm speck of that ground border, 2 cm wide, passed `min_elong` and made a virtual line, same sim).
+    `stats` (dict), if given, gets the kept and rejected dash sizes.
     Returns ((N, 2) left-edge points, (M, 2) right-edge points) in base_link, or None."""
     if yellow is None or not yellow.any():
         return None
@@ -205,12 +216,26 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
         ev, evec = np.linalg.eigh(np.cov((q - c).T))
         el = float(np.sqrt(max(ev[-1], 0.0) / max(ev[0], 1e-12)))
         d = evec[:, -1]
+        a, b = (q - c) @ d, (q - c) @ evec[:, 0]
+        ln, wd = float(np.percentile(a, 95) - np.percentile(a, 5)), float(np.percentile(b, 95) - np.percentile(b, 5))
+        by_line = False
+        if lines_xy is not None and len(lines_xy):
+            dl = np.hypot(lines_xy[:, None, 0] - q[None, ::max(1, len(q) // 50), 0], lines_xy[:, None, 1] - q[None, ::max(1, len(q) // 50), 1])
+            by_line = bool(np.isfinite(dl).any()) and float(np.nanmin(dl)) < near_line
+        if ln > max_dash_len or wd > max_dash_w or by_line or ln < min_dash_len:
+            if stats is not None:
+                stats.setdefault("rejected", []).append((round(ln, 2), round(wd, 2)) + (("by line",) if by_line else ()))
+            continue
+        if stats is not None:
+            stats.setdefault("kept", []).append((round(ln, 2), round(wd, 2)))
         if d @ c < 0:                                   # pointing away from the car
             d = -d
-        dashes.append((c, d, el))
+        dashes.append((c, d, el, ln))
     if not dashes:
         return None
     dashes.sort(key=lambda cd: float(np.hypot(*cd[0])))
+    lens = [x[3] for x in dashes]
+    dashes = [x[:3] for x in dashes]
     if np.hypot(*dashes[0][0]) > max_start:
         return None
     chain = [dashes[0]]
@@ -230,7 +255,7 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
         chain.append((c, d, e))
     C = np.array([c for c, _, _ in chain])
     if len(C) == 1:
-        if chain[0][2] < min_elong:
+        if chain[0][2] < min_elong or lens[0] < min_single_len:
             return None
         T = np.array([chain[0][1]])
     else:                                               # tangent at each dash from its neighbors in the chain

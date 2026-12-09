@@ -117,6 +117,10 @@ class CostmapNode(Node):
         # dash center to white-line center: 0.61 m on the real night frames (line centers 1.22 m apart; track_width_m
         # 1.13 is between the paint's inner edges), 0.63 around the planter U-turn
         self.virtual_offset = P("virtual_line_offset_m", 0.61)
+        self.dash_max_len = P("virtual_dash_max_len_m", 0.6)   # longer/wider yellow-ish blobs are not dashes (see
+        self.dash_max_w = P("virtual_dash_max_w_m", 0.25)      #   linefind.yellow_edges: orange-brown ground borders)
+        self.dash_near_line = P("virtual_dash_near_line_m", 0.25)
+        self.dash_on_track = P("virtual_dash_on_track", True)
         self.img_w = P("image_width", 320)            # work at this width (color is scaled down)
         self.prior_path = P("line_map", "/data/maps/lines.npz")
         self.use_prior = P("prior_map", False)
@@ -293,7 +297,18 @@ class CostmapNode(Node):
         G.layers["seen"].ravel()[seen] = 1.0
         G.layers["seen"].ravel()[oh] = 1.0
         if self.virtual_on:
-            ed = yellow_edges(P, r.get("yellow"), h, w, self.virtual_offset, extend=self.virtual_extend_m)
+            ds = {}
+            yel = r.get("yellow")
+            # dashes are paint ON the track: with the model's track mask in view, yellow off it is ground beside the
+            # track (the stadium sim's orange-brown carpet border made dozens of dash-sized slivers a frame and a
+            # virtual line mid-track, 2026-12-09). No mask (weak night model): as before.
+            if self.dash_on_track and yel is not None and track is not None and track.mean() > 0.05:
+                yel = yel & track
+            ed = yellow_edges(P, yel, h, w, self.virtual_offset, extend=self.virtual_extend_m,
+                              max_dash_len=self.dash_max_len, max_dash_w=self.dash_max_w, stats=ds,
+                              lines_xy=P[line][::max(1, int(line.sum()) // 1500), :2], near_line=self.dash_near_line)
+            self.stats["dashes_kept"] = self.stats.get("dashes_kept", []) + ds.get("kept", [])
+            self.stats["dashes_rejected"] = self.stats.get("dashes_rejected", []) + ds.get("rejected", [])
             self.stats["virtual"] = 0
             if ed is not None:
                 e = np.vstack(ed)
@@ -489,7 +504,8 @@ class CostmapNode(Node):
             "obstacle_cells": int((L["obstacles"] > self.thr["obstacles"]).sum()),
             "offtrack_cells": int((L["offtrack"] > self.thr["offtrack"]).sum()),
             "line_map_cells": int((self.lines_map > self.thr["walls"]).sum()), "prior": self.prior is not None,
-            "virtual_cells": int(self.stats.get("virtual", 0))})))
+            "virtual_cells": int(self.stats.get("virtual", 0)),
+            "dashes_kept": self.stats.pop("dashes_kept", [])[:20], "dashes_rejected": self.stats.pop("dashes_rejected", [])[:20]})))
         self.stats["frames"] = 0
 
 

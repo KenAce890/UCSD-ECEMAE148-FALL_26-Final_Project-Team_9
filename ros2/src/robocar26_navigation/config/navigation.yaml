@@ -36,14 +36,18 @@ costmap_node:
     yellow_v_min: 60
     yellow_s_above_floor: 35     # ... and this much more saturated than the floor around it (warm night lamps make
     yellow_local_px: 25          #     the whole floor yellowish), within this window
-    offtrack_cost: 70
+    offtrack_cost: 99            # the model's not-track mask is a hard edge (70 = drivable). Isaac E6 2026-12-09: 5/5 laps with obstacles
     # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
     # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
-    virtual_lines: false
+    virtual_lines: true          # Isaac 2026-12-08 night U-turn: 0 laps without it, 5/5 in every run with it
     virtual_line_offset_m: 0.61  # dash center to line center: 0.61 m on the real night frames (1.13 above = inner paint edges)
     virtual_line_extend_m: 0.4   # past the last dash in view
     virtual_line_keep_s: 1.5
     virtual_line_clear_m: 0.2    # no virtual line within this of a real one
+    virtual_dash_max_len_m: 0.6  # a yellow-ish blob longer or wider than this is not a dash (an orange-brown border
+    virtual_dash_max_w_m: 0.25   #   of ground beside the track made a virtual line mid-track: Nano stadium sim 2026-12-09)
+    virtual_dash_near_line_m: 0.25  # ... and so is a sliver of it right along a white line (real dashes: ~0.56 m from either)
+    virtual_dash_on_track: true  # dashes only from yellow on the model's track mask (when the model sees track)
     image_width: 320
     line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving
     prior_map: false             # true: start with the saved lines as walls
@@ -65,7 +69,8 @@ planner:
     step_m: 0.1
     scan_half_width_m: 1.2
     track_width_m: 1.13          # measured: 2.33 car lengths (0.483 m); still learned from the lines
-    one_line_bound_m: -1.0       # one line found: the corridor ends this far inside where the other must be (track width away); none in a row: the last row's edges. -1 = off. Sim (Isaac 2026-12-09): 0.19 kept the car off the floor outside the track beside a chair on the line, 2 -> 3 laps
+    one_line_bound_m: -1.0       # OFF: 0.19 alone failed the Nano stadium sim 7/13 (2026-12-09, blocked corridor, over a line); Isaac: 0.19 helped.
+                                 # one line found: the corridor ends this far inside where the other must be (track width away); none in a row: the last row's edges. -1 = off. Sim (Isaac 2026-12-09): 0.19 kept the car off the floor outside the track beside a chair on the line, 2 -> 3 laps
     center_lookahead_m: 0.6
     keep_from_edge_m: 0.08
     steer_rate: 2.5              # rad/s servo speed (MPC steering-change limit)
@@ -76,7 +81,7 @@ planner:
     backup_max_s: 4.0
     backup_steer: 0.25
     stuck_s: 0.8
-    backup_full_distance: false  # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
+    backup_full_distance: true   # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
                                  # did at once (the obstacle node's path follows the steering, and backing up flips it):
                                  # "backed up 0.00 m" on the car (2026-12-08 runs 050230, 054103) and in the sim
     costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)
