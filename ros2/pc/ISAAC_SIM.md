@@ -474,3 +474,21 @@ reversing arc keeps the car's outline off the line cells; it costs one short arc
 the next run had 2-5 planners and EKFs at once (fixed in run_setting.sh; the 5-lap night run above ran alone). And
 with a second EKF the costmap's grid shift got a jump larger than the grid, wrapped its slice indices and the node
 died; `Grid.follow` now clears and recenters on such a jump (could also happen on the car after an EKF/VO reset).
+
+### By day, and a retry that made it worse (2026-12-09)
+
+Same layout and settings (E8 = E6 + person hold + yellow margin), dataset1 brightness (no night filter), Nano cap:
+
+| Setting | Laps | Rev/min | Off-track (worst) | Obstacle stops | End |
+|---|---|---|---|---|---|
+| E8, night (C 0.6, N 5) | **5/5** | 0.4 | 2 (18 cm) | 4 | done |
+| E8, day | 4 | 1.0 | 2 (7 cm) | 9 | lap 5: met the red cone (s 29) angled 24 deg toward the inside; the corridor between the cone and the inside line was 5 cm; 2 back-ups, then "blocked: waiting" for good |
+| E8 + backup_line_check + `wait_retry_s: 8` (after waiting 8 s at a non-person: back up 0.6 m straight, retry, max 2), day | 1 | 3.6 | 4 (266 cm) | 9 | lap 2 at s 24 (curve start, paint gap in the outer line): the corridor led out through the gap; every retry drove further out (2.8 m off) |
+
+`wait_retry_s` was dropped (not committed): waiting is the safe end when the corridor is wrong, and the retry turns a
+stop into a drive off the track. Open by day: the outer line's paint gap at s 24 with obstacles in view (without
+obstacles, virtual lines closed it: 5/5, 0 off-track).
+
+`model_obstacles: true` (costmap marks where the bottom of each model obstacle mask meets the floor, beside the depth
+points), night, Nano cap: **5/5, 0 off-track** (E8: 2, worst 18 cm) but 1.2 rev/min and 11 obstacle stops (E8: 0.4
+and 4): the car stops and backs up more for the same obstacles. A trade, not a clear gain; it stays off by default.

@@ -304,8 +304,10 @@ class CostmapNode(Node):
             cols = np.nonzero(mo.any(0))[0]
             if cols.size:
                 rows = h - 1 - np.argmax(mo[::-1, cols], axis=0)       # lowest mask pixel per column = on the floor
-                q = Pw[rows * w + cols]
-                q = q[np.isfinite(q).all(1) & (np.hypot(P[rows * w + cols, 0], P[rows * w + cols, 1]) < self.lf.get("max_range", 3.0))]
+                q, pb = Pw[rows * w + cols], P[rows * w + cols]
+                # floor points in front only (a mask bottom above the horizon "hits the floor" behind the camera)
+                bx = self.lf.get("bumper_x", 0.42)
+                q = q[np.isfinite(pb).all(1) & (pb[:, 0] > bx - 0.1) & (pb[:, 0] - bx < self.lf.get("max_range", 3.0))]
                 if len(q):
                     mc = G.cells(q[:, 0], q[:, 1])
                     self.stats["model_obstacle_cells"] = int(len(mc))
