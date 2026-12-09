@@ -4,11 +4,13 @@
 #   ./robocar26.sh            open a shell in the container (start it if needed)
 #   ./robocar26.sh build      build our workspace (do this after changing code)
 #   ./robocar26.sh car        everything so far: base + camera + EKF   (car usb:=2 until the USB 3 cable)
+#   VIGS=1 ./robocar26.sh car the same + VIGS live splat (bench 2026-12-09: no cost to the driving loop)
 #   ./robocar26.sh base       drive with the gamepad: VESC + gamepad + safety gate + wheel odometry
 #   ./robocar26.sh record     record a drive to the T7 (/mnt/t7/robocar/bags), Ctrl+C to stop
 #   ./robocar26.sh vigs       VIGS-Fusion live splats on the GPU (own container, max 2.2 GB); car must be running;
 #                             saved to the T7 (/mnt/t7/robocar/splats/vigs/<date_time>/), packed to .splat.gz at Ctrl+C
 #   ./robocar26.sh vigs-test  VIGS-Fusion on simulated laps (memory, cap, saving, drift)
+#   VIGS_CPUS=4,5 VIGS_CPU_SHARES=256 ./robocar26.sh vigs   keep VIGS off the driving stack's cores (optional)
 #   ./robocar26.sh stop       stop the container
 #   ./robocar26.sh <command>  run any command inside, e.g. ./robocar26.sh ros2 topic list
 set -e
@@ -44,7 +46,7 @@ if [ "${1:-}" = vigs ] || [ "${1:-}" = vigs-test ]; then
   fi
   docker rm -f $VNAME >/dev/null 2>&1 || true
   exec docker run --rm --init --name $VNAME --net host --ipc host -v /etc/localtime:/etc/localtime:ro --runtime nvidia \
-    --memory 2200m --memory-swap 2200m \
+    --memory 2200m --memory-swap 2200m ${VIGS_CPUS:+--cpuset-cpus $VIGS_CPUS} ${VIGS_CPU_SHARES:+--cpu-shares $VIGS_CPU_SHARES} \
     -v "$WS":/ws:ro -v /mnt/t7/robocar:/data -e ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-26} -e CAP=${CAP:-1500000} -e VIGS_OUT=/data/vigs_sim \
     -e FASTRTPS_DEFAULT_PROFILES_FILE=/ws/fastdds.xml \
     $VIMG bash -c "source /opt/ros/jazzy/setup.bash && source /opt/vigs/ws/install/setup.bash && $VCMD"
@@ -65,7 +67,14 @@ TTY=-i; [ -t 0 ] && TTY=-it      # -t only when run from a real terminal
 case "${1:-shell}" in
   shell) exec docker exec -it $NAME bash --rcfile /ws/env.sh -i ;;
   build) exec docker exec $TTY $NAME bash -c "source /ws/env.sh && cd /ws && colcon build" ;;
-  car)   exec docker exec $TTY $NAME bash -c "source /ws/env.sh && ros2 launch robocar26_bringup car.launch.py ${*:2}" ;;
+  car)
+    if [ "${VIGS:-0}" = 1 ]; then   # live splat alongside; stopped gently (saved + packed on the T7) when the car stops
+      "$0" vigs > /mnt/t7/robocar/splats/vigs_last_run.log 2>&1 &
+      trap 'docker stop -t 30 robocar26-vigs >/dev/null 2>&1; echo "VIGS stopped, splat saved (see /mnt/t7/robocar/splats/vigs/)"' EXIT
+      docker exec $TTY $NAME bash -c "source /ws/env.sh && ros2 launch robocar26_bringup car.launch.py ${*:2}" || true
+      exit
+    fi
+    exec docker exec $TTY $NAME bash -c "source /ws/env.sh && ros2 launch robocar26_bringup car.launch.py ${*:2}" ;;
   record) exec docker exec $TTY $NAME bash -c "source /ws/env.sh && /ws/record.sh ${*:2}" ;;
   base)  exec docker exec $TTY $NAME bash -c "source /ws/env.sh && ros2 launch robocar26_bringup base.launch.py ${*:2}" ;;
   *)     exec docker exec $TTY $NAME bash -c "source /ws/env.sh && $*" ;;

@@ -9,6 +9,7 @@ import time
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch_ros.parameter_descriptions import ParameterValue
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -19,6 +20,8 @@ def generate_launch_description():
         DeclareLaunchArgument("max_gaussians", default_value="1500000"),
         DeclareLaunchArgument("tile_reserve", default_value="8", description="tile entries reserved per Gaussian (sims peaked at 1.2; 12 B each)"),
         DeclareLaunchArgument("max_keyframes", default_value="150"),
+        DeclareLaunchArgument("update_iterations", default_value="8", description="mapping optimization steps per keyframe (lighter: 4)"),
+        DeclareLaunchArgument("covisibility", default_value="0.85", description="new keyframe when less of the last one is in view (fewer: 0.75)"),
         DeclareLaunchArgument("save_dir", default_value="/data/splats/vigs/" + time.strftime("%Y%m%d_%H%M%S"),
                               description="on the T7; a new folder each run so splats never overwrite each other"),
         DeclareLaunchArgument("save_every_s", default_value="30.0",
@@ -57,8 +60,8 @@ def generate_launch_description():
                  # OAK-D Pro W IMU (BMI270), datasheet-level noise
                  "acc_n": arg("acc_n"), "gyr_n": arg("gyr_n"), "acc_w": arg("acc_w"), "gyr_w": arg("gyr_w"),
                  # as in VIGS-Fusion's own launch
-                 "pose_iterations": 12, "update_iterations": 8, "eta_pose": 1.e-5, "eta_update": 0.5e-3,
-                 "gauss_init_size_px": 3, "nb_pyr_levels": 3, "covisibility_threshold": 0.85, "optimizer": "adam",
+                 "pose_iterations": 12, "update_iterations": ParameterValue(arg("update_iterations"), value_type=int), "eta_pose": 1.e-5, "eta_update": 0.5e-3,
+                 "gauss_init_size_px": 3, "nb_pyr_levels": 3, "covisibility_threshold": ParameterValue(arg("covisibility"), value_type=float), "optimizer": "adam",
                  "w_depth": 1.0, "w_dist": 0.1, "pose_estimation_method": arg("pose_method"),
                  "pose_source": arg("pose_source"), "odom_frame": "odom",
                  "refine_per_m": arg("refine_per_m"), "refine_deg_per_m": arg("refine_deg_per_m"),
