@@ -492,3 +492,10 @@ obstacles, virtual lines closed it: 5/5, 0 off-track).
 `model_obstacles: true` (costmap marks where the bottom of each model obstacle mask meets the floor, beside the depth
 points), night, Nano cap: **5/5, 0 off-track** (E8: 2, worst 18 cm) but 1.2 rev/min and 11 obstacle stops (E8: 0.4
 and 4): the car stops and backs up more for the same obstacles. A trade, not a clear gain; it stays off by default.
+
+**Day, repeat run: 3 laps** (stuck at s 25.6 after leaving the track at s 22-23, 1 off-track event). The cause is in the
+line finder, not the planner: by day the yellow dash right in front of the car is read as a **white line** (red in the
+live view), a wall in the middle of the lane; the corridor squeezed right past the blue cone (s 21.2) and out across
+the outer line, where the paint gap at s 24 let it go on. So by day E8 is 3-4/5 with obstacles vs 5/5 at night. Next:
+the yellow test for bright, low-saturation dashes close to the camera (`yellow_s_min` 60 / `yellow_v_min`), checked
+on the real day frames before any change.
