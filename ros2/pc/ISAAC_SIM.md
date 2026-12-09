@@ -415,3 +415,18 @@ object hiding the paint no longer opens the corridor). Sim setting 0.19 (half th
 **Stopping and backing up (E, real-size chairs, 10 stops):** the stop came with the bumper 0.10-0.18 m from the obstacle
 (target 6 in = 0.155 m); each back-up drove its whole distance, 0.29-0.37 m (to ~1.5 ft away); never touched: closest
 0.078 m, while turning close past a chair at walking speed.
+
+**The model's track mask as a hard edge: `offtrack_cost: 99` (setting, no code).** The costmap already marks floor the
+model calls not-track as "off track", but at cost 70, which the planner's corridor (free = cost < 99) treats as drivable:
+beside the chair the model had the outside of the line right while the line finder had no line there. At 99 the car's center
+may not go where the model says off the track.
+
+| E + `one_line_bound_m: 0.19` | laps | reversals / lap | rev/min | obstacle stops | "blocked: waiting" | off-track (worst) |
+|---|---|---|---|---|---|---|
+| `offtrack_cost` 70 | 3 (stuck lap 4, green chair) | 1, 2, 1 | 1.0 | 6 | 2 | 2 (11 cm) |
+| `offtrack_cost` 99 | **5 / 5** | 2, 1, 1, 0, 1 | 0.5 | 5 | 0 | 5 (13 cm) |
+
+All 5 line touches (2-13 cm of the car's outline past the line's center) are in the planter U-turn (s 33-34), none at an
+obstacle: the U-turn is tighter than the car's 0.84 m full-lock circle, as without obstacles (same 6-13 cm there).
+Best sim setting so far: E (virtual lines, full back-up) + `one_line_bound_m: 0.19` + `offtrack_cost: 99`; the car's
+navigation.yaml keeps 70 / -1 until a track test.
