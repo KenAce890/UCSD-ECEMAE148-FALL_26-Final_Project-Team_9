@@ -133,6 +133,15 @@ class PathTrack:
     def curvature(self, s):
         return float(np.interp(s % self.L, self.s[:-1], self.kap))
 
+    def arc_s(self, x, y):
+        """distance along the centerline (m from s=0) of the centerline point nearest to each (x, y)"""
+        if not hasattr(self, "_tree"):
+            from scipy.spatial import cKDTree
+            ss = np.arange(0.0, self.L, 0.01)
+            self._ss = ss
+            self._tree = cKDTree(np.stack([np.interp(ss, self.s, self.xy[:, 0]), np.interp(ss, self.s, self.xy[:, 1])], 1))
+        return self._ss[self._tree.query(np.stack([np.ravel(x), np.ravel(y)], 1))[1]].reshape(np.shape(x))
+
     def dist_center(self, x, y):
         x, y = np.asarray(x, float), np.asarray(y, float)
         j = np.round((x - self.x0) / self.res).astype(int)
@@ -269,7 +278,13 @@ class World:
                 dec = (np.abs(dc - self.track.half_width - self.decoy_line_m) <= self.track.line_width / 2) & (p[fl, 0] > 0)
                 col[dec] = 235
             if self.center_dashes:                       # yellow dashes ~10 cm wide, 30 cm on / 30 cm off
-                dash = (dc <= 0.05) & (np.sin(2 * np.pi * (p[fl, 0] + p[fl, 1]) / 0.6) > 0)
+                # 30 cm on / 30 cm off along the track (x + y alone gave one long dash or gap where the track runs
+                # diagonally: on the courtyard curves a "dash" ran > 1 m, and a straight virtual line off it closed the road)
+                dash = dc <= 0.05
+                if dash.any():
+                    pd = p[fl][dash]
+                    sa = self.track.arc_s(pd[:, 0], pd[:, 1]) if hasattr(self.track, "arc_s") else pd[:, 0] + pd[:, 1]
+                    dash[dash] = np.sin(2 * np.pi * sa / 0.6) > 0
                 col[dash] = (40, 190, 225)               # bgr: paint yellow
             c = np.zeros(fl.sum(), np.uint8)
             c[on] = TRACK

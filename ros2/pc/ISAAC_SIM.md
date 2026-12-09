@@ -287,3 +287,64 @@ The committed navigation.yaml keeps today's car behavior (virtual_lines false, b
 retrace_min_m 0, retrace_keep_trail false); the experiment files are in `~/sim_runs/params/`.
 
 max_lateral_accel 1.5 (V) vs 0.12 (A): no difference at night; both stop at the U-turn entry.
+
+## The T7's 2D sim on a whole courtyard lap at night (2026-12-09)
+
+`tests/nav_sim_check.py` with `COURSE=courtyard NIGHT=1 YELLOW=1 OBSTACLES=none`, run on the PC (domain 80), each
+setting from a copy of navigation.yaml. It never completes the night lap; at day (`NIGHT` unset) it does, 13/13,
+with `virtual_lines: true` too.
+
+Three problems in the 2D sim itself, before the stack:
+
+1. **Fast DDS lost the drive commands** in about half the runs: the planner sent 0.4 m/s on `drive_auto`, the mux
+   never passed it on (`ackermann_cmd_mux` silent, gate "idle (no commands)"), the car sat at the start for the whole
+   lap. A new participant joining (a `ros2` probe) unstuck it. Over rmw_zenoh_cpp (router on 127.0.0.1:7447, as the
+   Isaac sim uses) it never happened. The earlier "max speed 0.00 m/s" results were this, not the stack.
+2. **The yellow dashes were drawn from x + y**, not along the track: where the track runs diagonally a "dash" was
+   1.8 m long (and the gaps as long), exactly where the virtual-lines car stopped. Fixed in `tests/simworld.py`
+   (`PathTrack.arc_s`: 30 cm on / 30 cm off along the centerline, longest piece now 0.38 m).
+3. **Lamp glare**: the night lamps' hot spots on the floor read as white line in the middle of the road, and the
+   warm light makes yellowish speckles beside the white lines. On the real night frames neither shows up like this.
+
+What the stack did there (Zenoh, fixed dashes):
+
+| navigation.yaml | How far | Why it stopped |
+|---|---|---|
+| A: car today | 3/4 lap, another run ~15 m | night lines lost; it drifted over a line (right U-turn, bottom left) and stopped on scenery / "no track lines" |
+| E: virtual_lines | 4-5 m | virtual lines across the road in the first S-curve: "blocked: waiting for the way to clear" |
+| E + `backup_full_distance` | 4-5 m | same, after 0.3 m back-ups |
+| E, linefind checks 1 + 2 (below) | ~14 m: S-curve and left loop | lamp glare read as line in the road on the bottom straight; it swerved off at s 14.5 |
+
+**Virtual lines across the road** (costmap recorded once a second, then the frames rendered offline through
+`floor_lines` + `yellow_edges`): (1) one dash in view, cut off by the image edge or a blob, about square: its "long
+axis" pointed across the road; (2) a chain step from the center dash to a yellowish blob 0.6 m to the side (inside
+`max_gap` 0.7). Two checks in `linefind.yellow_edges`:
+
+1. one dash alone gives the direction only if it is at least `min_elong` = 2x as long as wide;
+2. the next dash in the chain must lie along the dashes' own long axis (within `max_axis_deg` = 45 deg).
+
+A third check (only dash-shaped pieces, >= 8 cm and 1.5x as long as wide) cleaned up the 2D sim's speckles but
+dropped real dashes at the U-turn entry in Isaac (crossings with no virtual line in view, worst 44 cm): not kept.
+
+Cost of checks 1 + 2 elsewhere:
+
+| | virtual edges made (approach / U-turn) | distance to the real line, median (approach / U-turn) |
+|---|---|---|
+| real night frames, before | 100% / 100% | 8.0 / 11.9 cm |
+| real night frames, checks 1 + 2 | 97% / 97% | 7.9 / 11.2 cm |
+| Isaac replay frames, before | 98% / 100% | 8.7 / 12.4 cm |
+| Isaac replay frames, checks 1 + 2 | 96% / 100% | 8.6 / 12.4 cm |
+
+Isaac, dim night, sim_scene_combo, `virtual_lines: true` (E), 5 laps each:
+
+| linefind | Laps | Reversals per lap | Off-track (worst) | Obstacle stops |
+|---|---|---|---|---|
+| before (c_E) | 5 | [0, 0, 0, 0, 0] | 2 (3 cm) | 0 |
+| before, again (c_E5) | 5 | [0, 0, 1, 0, 1] | 4 (8 cm) | 2 |
+| checks 1 + 2 (c_E4) | 5 | [0, 0, 0, 0, 1] | 5 (10 cm) | 1 |
+| checks 1 + 2 + dash shape (c_E3) | 5 | [0, 1, 0, 0, 0] | 5 (44 cm) | 1 |
+
+Checks 1 + 2 are within the run-to-run spread of the old code on the scene that matches the track, and they remove
+the across-the-road failure the 2D sim found. Both only act with `virtual_lines: true` (off on the car).
+The 2D sim's night lap stays out of reach for a reason the car doesn't have (glare in its lamp model); the Isaac
+scene, built from the real night frames, is the one to judge the night by.
