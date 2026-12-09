@@ -84,6 +84,8 @@ class Planner(Node):
         self.retrace_speed = P("retrace_speed", 0.3)
         self.retrace_max_m = P("retrace_max_m", 2.5)
         # reverse at least this far before "lines found again" counts (0 = drive on as soon as a line is seen)
+        # reverse at least this far even if lines show up sooner (retrace_min.patch on the T7 uses 0.8; the sim found no
+        # gain at the night U-turn, 2026-12-08). Same logic as that patch.
         self.retrace_min_m = P("retrace_min_m", 0.0)
         self.retrace_keep_trail = P("retrace_keep_trail", False)
         self.lines_lost_since = None
@@ -190,7 +192,10 @@ class Planner(Node):
             self.mode = "wait" if len(self.backups) >= 2 else "follow"
         if self.mode in ("retrace", "lost"):
             walls_now = self.corr.build(self.walls, self.cost, x0, y0, yaw0)[-1]
-            if walls_now >= 2 and self.retrace["gone"] >= self.retrace_min_m:   # lines in view again: drive on
+            r = self.retrace
+            short = (self.mode == "retrace" and r is not None and r["pts"]
+                     and r["gone"] + math.hypot(x0 - r["px"], y0 - r["py"]) < self.retrace_min_m)
+            if walls_now >= 2 and not short:           # lines in view again (and backed up far enough): drive on
                 # keep the path not reversed over yet (older history): if the lines are lost again right away, the
                 # next retrace can go back past where this one stopped. Cleared, the second try only had the ~0.4 m
                 # driven since and gave up ("no track lines after reversing 0.4 m": the real car's "backs up only
@@ -208,6 +213,9 @@ class Planner(Node):
             pts = r["pts"]
             while pts and math.hypot(pts[0][0] - x0, pts[0][1] - y0) < 0.15:
                 pts.pop(0)
+            if not pts and walls_now >= 2:             # own path used up before retrace_min_m, lines in view: drive on
+                self.mode, self.lines_lost_since, self.trail = "follow", None, collections.deque(maxlen=120)
+                return self.send(0.0, 0.0, "track lines found again: driving on")
             if not pts or r["gone"] > self.retrace_max_m:
                 self.mode = "lost"
                 return self.send(0.0, 0.0, f"no track lines after reversing {r['gone']:.1f} m: stopped")

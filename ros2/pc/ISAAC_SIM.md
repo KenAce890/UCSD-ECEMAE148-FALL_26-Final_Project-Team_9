@@ -209,12 +209,16 @@ Each row is one run (`~/sim_runs/x_<name>`); off-track = events with a corner pa
 | I: E + nogo_radius_m 0 | 5 | [0, 2, 0, 0, 0] | 0.2 | 2 | 13% | 0.84 m | 4 (18 cm) | 2 | 0 | 2 (0) | done (virtual lines in 62% of updates) |
 | F: E + retrace_min_m 0.8 | 5 | [2, 0, 3, 0, 0] | 0.5 | 5 | 13% | 0.84 m | 4 (86 cm) | 3 | 2 | 3 (0) | done (virtual lines in 57% of updates) |
 | H: E + retrace_keep_trail | 4 | [1, 1, 1, 0] | 0.6 | 3 | 14% | 0.84 m | 6 (71 cm) | 4 | 1 | 4 (0) | stuck at s=34.8 (virtual lines in 53% of updates) |
+| C': C with retrace_min.patch's logic (T7) | 0 | - | 2.6 | 3 | 11% | 0.84 m | 3 (18 cm) | 0 | 3 | 0 (0) | stuck at s=33.0 |
+| F': F with retrace_min.patch's logic | 5 | [0, 2, 0, 0, 0] | 0.2 | 0 | 14% | 0.84 m | 1 (2 cm) | 2 | 0 | 2 (0) | done (virtual lines in 60% of updates) |
 
 All runs without virtual lines end at the U-turn entry (s 32.9-33.4, where the line finder sees no white line at
 C 0.6) after "no track lines after reversing 0.4 m: stopped" or "lost 3 times in 30 s". `retrace_keep_trail` (G)
 gives the real car's loop exactly: lines lost at 60.5 s, 66.2 s, 71.6 s, found again in between, same spot each
 time, then the 3-in-30-s stop. Backing up further (C, G) does not help: the car comes back to the same place with
-the same view. `nogo_radius_m` 0.15 vs 0 makes no difference without virtual lines (C vs D: both stop before a
+the same view. C and F were first run with a version of retrace_min that could not drive on from "stopped"; C' and F' use
+the logic of `retrace_min.patch` on the T7 (now in planner_node.py, default 0): C' gives the car's loop (3
+reversals in 12 s, then stopped), F' 5/5 laps like F. `nogo_radius_m` 0.15 vs 0 makes no difference without virtual lines (C vs D: both stop before a
 no-go mark matters); with virtual lines (E, E2 vs I) it makes no difference either: 5/5 laps each, 0-2
 reversals. The no-go marks are not what decides the U-turn.
 
