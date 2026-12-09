@@ -67,6 +67,11 @@ class Grid:
         if abs(dx) < recenter_m and abs(dy) < recenter_m:
             return
         si, sj = int(round(dx / self.res)), int(round(dy / self.res))
+        if abs(si) >= self.n or abs(sj) >= self.n:    # a pose jump past the grid (EKF / SLAM reset): nothing carries
+            for k in self.layers:                      # over; shifting wrapped the slices and killed the node (Isaac
+                self.layers[k] = np.zeros_like(self.layers[k])   # 2026-12-09, PC fix 9305296)
+            self.ox, self.oy = x - half, y - half
+            return
         for k, a in self.layers.items():
             b = np.zeros_like(a)
             src = a[max(0, sj):self.n + min(0, sj), max(0, si):self.n + min(0, si)]
