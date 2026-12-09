@@ -52,7 +52,7 @@ ZENOH_CONFIG_OVERRIDE="$ZENOH_ROUTER_CONFIG_OVERRIDE" ros2 run rmw_zenoh_cpp rmw
 ros2 launch ~/team9/ros2/pc/isaac/sim_stack.launch.py  [nav_params:=/path/to/navigation.yaml]
 # Windows PowerShell
 C:\isaacsim\python.bat \\wsl.localhost\Ubuntu-24.04\home\cngamer\team9\ros2\pc\isaac\robocar_isaac.py --headless --start-s 12
-#   default scene: sim_scene_swept.usda (floaters removed; --scene ...\sim_scene.usda for the old one)
+#   default scene: sim_scene_combo.usda (dataset1 + phone video, floaters removed; the night results below used sim_scene_swept.usda)
 #   night: --night-contrast 0.6 --night-noise 5 (12-08 evening); frames for a video: --save-frames DIR --save-every 4
 # WSL, second shell
 python3 ~/team9/ros2/pc/isaac/run_laps.py --laps 5 --out ~/sim_runs/<label>
@@ -61,9 +61,14 @@ python3 ~/team9/ros2/pc/isaac/tools/bag_metrics.py ~/sim_runs/<label> ~/sim_runs
 
 ## Scene
 
-- Track: the dataset1 splat (the car's own OAK frames, metric). A retrain with the phone walk-through
-  (IMG_5932) for better coverage off the car's line is in progress (video frames registered into dataset1's
-  COLMAP model so the metric frame is kept).
+- Track (default `sim_scene_combo.usda`): the dataset1 splat (the car's own OAK frames, metric) retrained with
+  the phone walk-through IMG_5932 (T7): 307 video frames registered into dataset1's COLMAP model, so the metric
+  frame is kept. The phone exposes ~2.3x brighter than the OAK at night (floor V 140 vs 62), and the splat took
+  that brightness where only the phone saw the floor; the phone frames are tone-matched to the OAK first
+  (per-channel histogram matching on the floor half of the images). Result: on the car's own held-out views
+  PSNR 25.2 (dataset1 alone 25.4), floor V 61.5 (real 63.5, dataset1 61.0); off the car's line (U-turn exit,
+  planter edges) the floor is clean where dataset1 smears it (`C:\Users\cngam\isaac_assets\check\combo_vs_dataset1_tm.jpg`).
+  Floaters in the recording car's swept volume removed as for dataset1. `sim_scene_swept.usda` = dataset1 only.
 - Obstacles: splats of the real cones (red, yellow, blue: 9 in tall, 6x6 in base) and chairs (green, orange:
   30 in tall), each cut from a phone walk-around, stood upright on its support plane and scaled to the measured
   height; invisible box colliders (cones get the real 6x6 in base, which the crop loses). `add_objects.py --set`
@@ -236,6 +241,17 @@ laps: 4-5 events per 5 laps, mostly under 20 cm, worst 60-86 cm. That is where t
 Today's car (A) failed elsewhere at normal brightness: at the start of the top-left curve (s 24.2) the outer white
 line has a gap in the paint; the corridor slid out through it and the car went into the planter (8 off-track,
 stuck nose-in). With virtual lines the dashes close the gap: 5 laps, 0 off-track.
+
+### The same two settings on the scene with the phone video (sim_scene_combo, dim night)
+
+| navigation.yaml | Laps | Reversals per lap | Rev/min | Rev in U-turn | Full lock | Min radius | Off-track (worst) | Obstacle stops | Lines lost | Backups (0.00 m) | End |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A: car today | 0 | - | 2.6 | 3 | 19% | 0.84 m | 2 (54 cm) | 0 | 3 | 0 (0) | stuck at s=33.2 |
+| E: B + virtual_lines | 5 | [0, 0, 0, 0, 0] | 0.0 | 0 | 11% | 0.84 m | 2 (3 cm) | 0 | 0 | 0 (0) | done (virtual lines in 59% of updates) |
+
+Same conclusion: today's car stops at the U-turn entry, virtual lines get round. The U-turn exit crossings of up
+to 60-86 cm with virtual lines on the dataset1-only scene are gone here (worst 3 cm) and so are the obstacle stops:
+part of them came from the smeared floor off the recorded line, not from the planner.
 
 ### Sim vs the real car (validation)
 
