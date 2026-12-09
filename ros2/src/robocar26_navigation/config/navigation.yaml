@@ -51,7 +51,7 @@ costmap_node:
     virtual_dash_near_line_m: 0.25  # ... and so is a sliver of it right along a white line (real dashes: ~0.56 m from either)
     virtual_dash_on_track: true  # dashes only from yellow on the model's track mask (when the model sees track)
     virtual_dash_min_len_m: 0.05    # yellow specks shorter than this are not dashes
-    virtual_dash_min_single_m: 0.15 # one dash alone sets the direction only if this long (Isaac night U-turn: 0 gave 55 % virtual-line updates vs 31 %, 0 off-track vs 4)
+    virtual_dash_min_single_m: 0.08 # one dash alone sets the direction only if this long. Isaac night (2026-12-09): 0.15 dropped a third of the frames (far dashes ~0.10 m), U-turn worst 62 cm off; 0.08: 7 cm, obstacles 5/5. Nano stadium: 0.08 13/13 twice, 0 8/13 (carpet slivers)
     image_width: 320
     line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving
     prior_map: false             # true: start with the saved lines as walls
