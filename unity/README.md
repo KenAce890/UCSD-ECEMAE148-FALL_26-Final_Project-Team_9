@@ -17,7 +17,7 @@ in the same format as the real car's tubs (`../mycar_sim/`).
 | `splat_track_kit/GUIDE.md` | The click-by-click log of how `track2` was first built in the editor. |
 | `splat_track_kit/sim_test_frames/` | A real tub frame next to two sim frames from the same spot. |
 
-The `.ply` splats and the built simulator are too big for git. See "Files not in git" in `../SIMULATION.md`.
+The `.ply` splats and the built simulator (ready to run: `robocar_splat_sim_windows.zip`) are in the [sim-assets-2026-12-09 release](https://github.com/lililen/ECE-MAE148---Fall-2026---Team-9/releases/tag/sim-assets-2026-12-09).
 
 ---
 
@@ -27,9 +27,10 @@ You need Windows, an NVIDIA GPU, **Unity 6000.6.12f1** (install it from Unity Hu
 
 1. Get sdsandbox: `git clone https://github.com/tawnkramer/sdsandbox` (or download the zip).
 2. Copy `unity/sdsim_overlay/sdsim/` over `sdsandbox/sdsim/` and say yes to replacing files.
-3. Copy the splats into `sdsandbox/sdsim/Assets/StreamingAssets/`, keeping these names:
-   - `track_splat_metric.ply`, from `track2_splat_model/track_splat_metric.ply` (118 MB), used by the `track2` scene
-   - `dataset1_splat_metric.ply`, from `dataset1_splat_model/track_splat_metric.ply` (67 MB), used by the `dataset1` scene
+3. Download the splats from the [sim-assets-2026-12-09 release](https://github.com/lililen/ECE-MAE148---Fall-2026---Team-9/releases/tag/sim-assets-2026-12-09) and copy them into
+   `sdsandbox/sdsim/Assets/StreamingAssets/` with these names:
+   - `track_splat_metric.ply`: the release's `track2_splat_metric.ply` (118 MB), **renamed**. Used by the `track2` scene.
+   - `dataset1_splat_metric.ply` (67 MB), same name. Used by the `dataset1` scene.
 4. In Unity Hub: **Add → Add project from disk** and pick `sdsandbox/sdsim`. The first import takes 5 to 10 minutes.
 5. Open `Assets/Scenes/menu` and press **Play**. Click **track2** or **dataset1**. The car spawns on the
    centerline inside the splat. Drive with the arrow keys or W/A/S/D.

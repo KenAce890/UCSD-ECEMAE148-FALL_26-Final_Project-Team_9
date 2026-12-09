@@ -39,7 +39,7 @@
 Real obstacle sizes used to scale the splats: cones 6x6 in base, 9 in tall; chairs 21x21 in, 30 in tall;
 robocar 11 x 19 in.
 
-## Files not in git (too big)
+## Files not in git (too big): download from the release
 
 GitHub refuses files over 100 MB, and these would make every clone hundreds of MB. They are on the team PC
 (`C:\Users\cngam\...`). The splats and videos are also on the T7.
@@ -56,4 +56,4 @@ GitHub refuses files over 100 MB, and these would make every clone hundreds of M
 | Built Unity sim (`donkey_sim.exe` + data) | 860 MB | `Downloads\DonkeycarSim\` | `mycar_sim` (`DONKEY_SIM_PATH`) |
 | Isaac Sim 6.2.0 | 10.5 GB zip | `C:\isaacsim` | the Isaac sim |
 
-To share these with the team, use a GitHub Release (2 GB per file) or Git LFS rather than normal commits.
+**Download:** the splats (`.ply`), all Isaac scenes (`isaac_usd.zip`) and the built Unity sim (`robocar_splat_sim_windows.zip`) are in the GitHub Release [sim-assets-2026-12-09](https://github.com/lililen/ECE-MAE148---Fall-2026---Team-9/releases/tag/sim-assets-2026-12-09). Its notes say where each file goes. Not uploaded: Isaac people, the phone videos, Isaac Sim itself.
