@@ -42,6 +42,14 @@ the same network the car would take the sim's camera and drive commands. Both sc
 | `isaac/tools/filter_swept.py`, `convert_ply.py` | removes floaters in the recording car's swept volume; PLY -> USD |
 | `isaac/tools/linecheck/` | line finder on real vs sim frames at the same poses, night calibration, track width and line map |
 | `isaac/courtyard_align.json` | `tests/courtyard.npz` -> splat world (ICP on the track lines, median 0.19 m) |
+| `isaac/usd/*.usda` | the scenes (`sim_scene_combo.usda` default); they sublayer the splat `.usdc` files, which are too big for git (see `../../SIMULATION.md`) and must sit next to them |
+| `isaac/tools/build_track_scene.py` | track splat PLY -> `track_scene.usda` (splat + physics scene + floor collider), with an Isaac-vs-real render check |
+| `isaac/tools/object_prep.sh`, `object_train.sh`, `video_frames.py`, `prep_all.sh`, `run_all.sh` | one phone walk-around video per object -> frames, masks, COLMAP -> splatfacto splat |
+| `isaac/tools/crop_object.py`, `add_objects.py` | cut the object out, stand it up, scale it to its measured size; put the objects on the track with box colliders (`--set mixed` / `scenery`) |
+| `isaac/tools/track_combo_*.sh`, `combo_align.py` | add the phone walk-through (IMG_5932) to dataset1's model in its metric frame (tone-matching: `../../splat/scripts/tonematch.py`) |
+| `isaac/tools/open_scene.py`, `cone_diag.py`, `bag_peek.py`, `probe_videos.py`, `tools/debug/` | open a scene in the GUI; one-off checks |
+| `isaac/setup/ros2_jazzy_setup.sh`, `ros2_ws_setup.sh` | ROS 2 Jazzy + `~/sim_ws` in the Ubuntu 24.04 WSL distro |
+| `../models/robocar26_yolo11n_seg_256x416.onnx` | the obstacle model for `nn_sim.py` |
 
 ## Running
 

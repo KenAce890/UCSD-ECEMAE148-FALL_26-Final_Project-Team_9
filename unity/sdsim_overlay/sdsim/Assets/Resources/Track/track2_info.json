@@ -1,0 +1,28 @@
+{
+ "name": "track2",
+ "pathName": "track2_path",
+ "worldScale": 8.0,
+ "startPos": [
+  57.869675422789,
+  0.0,
+  19.313162100591033
+ ],
+ "startYawDeg": -67.13354399800039,
+ "groundCenter": [
+  -3.126496494180536,
+  0.0,
+  3.4972780851311676
+ ],
+ "groundSize": [
+  638.3195845598188,
+  1.0,
+  524.0157270130693
+ ],
+ "camHeightM": 0.2689334308966607,
+ "camHeightUnity": 2.1514674471732858,
+ "camPitchDownDeg": 2.4408175006161037,
+ "captureVFovDeg": 79.97189168535267,
+ "captureHFovDeg": 106.61177829518411,
+ "lapLengthM": 43.0,
+ "lapLengthUnity": 344.0
+}

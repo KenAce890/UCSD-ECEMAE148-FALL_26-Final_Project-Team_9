@@ -1,0 +1,17 @@
+{
+  "experiment_name": "track",
+  "method_name": "splatfacto",
+  "checkpoint": "/home/cngamer/splat/outputs/track/splatfacto/v1/nerfstudio_models/step-000029999.ckpt",
+  "results": {
+    "psnr": 23.50018310546875,
+    "psnr_std": 3.057197093963623,
+    "ssim": 0.7186283469200134,
+    "ssim_std": 0.05066424608230591,
+    "lpips": 0.28957870602607727,
+    "lpips_std": 0.057035427540540695,
+    "num_rays_per_sec": 75746824.0,
+    "num_rays_per_sec_std": 8965756.0,
+    "fps": 73.97150421142578,
+    "fps_std": 8.755620956420898
+  }
+}

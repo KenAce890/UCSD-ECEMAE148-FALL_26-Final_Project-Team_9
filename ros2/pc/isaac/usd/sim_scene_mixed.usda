@@ -1,0 +1,355 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./track_scene.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    def Xform "Objects"
+    {
+        def Xform "Robocar" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 3
+            float xformOp:rotateZ = 0.41203612
+            double3 xformOp:translate = (-2.8591437984109254, -0.28321156898973987, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @robocar_splat.usdc@</Robocar>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.483, 0.3171546, 0.28561372)
+                double3 xformOp:translate = (1.3877787807814457e-17, -2.7755575615628914e-17, 0.14280685542937277)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "cone_red_0" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = -48.002598
+            double3 xformOp:translate = (5.034436515601584, -1.484388271420187, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @cone_red_splat.usdc@</ConeRed>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.152, 0.152, 0.229)
+                double3 xformOp:translate = (0, 0, 0.11450000000000002)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "cone_yellow_1" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = 82.81875
+            double3 xformOp:translate = (8.725317035626157, -0.7096321251673613, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @cone_yellow_splat.usdc@</ConeYellow>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.152, 0.152, 0.229)
+                double3 xformOp:translate = (0, 0, 0.11449999999999999)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "chair_green_2" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = -89.67958
+            double3 xformOp:translate = (3.473953060479285, 1.548896574962014, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @chair_green_splat.usdc@</ChairGreen>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.67836857, 0.5871662, 0.76)
+                double3 xformOp:translate = (-2.7755575615628914e-17, -2.7755575615628914e-17, 0.38000000000000006)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "cone_blue_3" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = -178.11674
+            double3 xformOp:translate = (-2.5332391697755607, 1.8560115215286548, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @cone_blue_splat.usdc@</ConeBlue>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.152, 0.152, 0.229)
+                double3 xformOp:translate = (0, 0, 0.1145)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "cone_red_4" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = -73.83519
+            double3 xformOp:translate = (-8.994514004494198, -0.8314951225957061, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @cone_red_splat.usdc@</ConeRed>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.152, 0.152, 0.229)
+                double3 xformOp:translate = (0, 0, 0.11450000000000002)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+
+        def Xform "chair_orange_5" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 2
+            float xformOp:rotateZ = -91.91886
+            double3 xformOp:translate = (-2.117892513281755, -0.2681315311414068, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @chair_orange_splat.usdc@</ChairOrange>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.78836787, 0.6833853, 0.76)
+                double3 xformOp:translate = (2.7755575615628914e-17, 0, 0.3800000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+    }
+
+    over "Cameras"
+    {
+        def Camera "Robocar_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (0.007191324873165773, -0.9999741420889687, 0, 0), (0.3640364395886395, 0.0026179719980395, 0.9313810266879204, 0), (-0.9313569431201958, -0.006697863543615513, 0.3640458530539191, 0), (-4.791093840926813, -0.29710520864469614, 0.8693999999999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "Robocar_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.9949372376779475, -0.10049822427175244, 0, 0), (0.028857545517193876, -0.28569108390816206, 0.9578871784516707, -0), (-0.09626596048707214, 0.9530376233358284, 0.2871448299341247, 0), (-3.015154963323582, 1.2613064420488482, 0.5796, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_red_0_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.7431751601077862, -0.6690969148029057, 0, 0), (0.2210364499894054, -0.2455082297889855, 0.9438583563660177, -0), (-0.6315327142554438, 0.7014520851113869, 0.3303504247281063, 0), (4.421543741642123, -0.8036398247614552, 0.41220000000000007, 1.0000000000000002) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_red_0_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.7355442850559863, 0.6774766451483608, 0, 0), (-0.16363680881137768, -0.17766238940923165, 0.9703911944115275, 0), (0.6574173708714324, 0.7137656973180516, 0.24153867145566738, -0), (5.533068314881609, -0.9430179187532128, 0.27480000000000004, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_yellow_1_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (0.9921556537088312, -0.12500863495615774, 0, 0), (0.04129665565244747, 0.3277590415991041, 0.9438583563660174, 0), (-0.11799044472127852, -0.936454404568869, 0.33035042472810605, 0), (8.610809126006316, -1.6184467039646506, 0.4121999999999999, 1.0000000000000002) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_yellow_1_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.03185436366429567, -0.9994925209902987, -8.673617379884034e-19, 0), (0.24141609564987226, -0.007694060679539655, 0.9703911944115275, -0), (-0.9698987412491648, 0.030911194003415046, 0.24153867145566713, 0), (7.989677279366837, -0.6861868908812855, 0.2748000000000003, 0.9999999999999998) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "chair_green_2_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.9999843624670781, -0.005592389588703864, 0, 0), (0.0018474482758733604, -0.3303452588624637, 0.9438583563660177, -0), (-0.005278423645352458, 0.943843596749896, 0.3303504247281062, 0), (3.4569521961296252, 4.588849036861931, 1.3680000000000005, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "chair_green_2_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.09890722355462431, 0.9950966591888024, 0, 0), (-0.24035432503043638, -0.023889919374752648, 0.9703911944115278, 0), (0.9656330356651429, 0.09597869880109987, 0.2415386714556674, -0), (5.9046399651729935, 1.7904937010842357, 0.9120000000000001, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_blue_3_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.03286319833907385, 0.9994598592214332, 1.7347234759768075e-18, 0), (-0.3301719889924935, -0.010856371529237034, 0.9438583563660177, 0), (0.9433485399785532, 0.031018204369248677, 0.3303504247281061, -0), (-1.6177339387287284, 1.8861142112072469, 0.4122000000000002, 1.0000000000000002) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_blue_3_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (0.9920289691903668, 0.1260100166141497, 3.4694469519536134e-18, 0), (-0.03043629200308828, 0.23961335926377625, 0.9703911944115275, -0), (0.12227901053002116, -0.9626561763034764, 0.24153867145566724, 0), (-2.440494125704175, 1.125865038417083, 0.2748, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_red_4_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.960464837715576, -0.27840132095949544, -1.387778780781445e-17, 0), (0.0919699946238351, -0.317289967075752, 0.9438583563660171, -0), (-0.2627714132109574, 0.9065427630735772, 0.3303504247281061, 0), (-9.249529614493095, 0.04829066875176167, 0.41220000000000007, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "cone_red_4_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.3668363523545267, 0.9302854887566644, 0, 0), (-0.22469992102877098, -0.0886051651893555, 0.9703911944115278, 0), (0.9027408465782911, 0.35597476611487716, 0.2415386714556675, -0), (-8.309811542166143, -0.5614987002455277, 0.2748, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "chair_orange_5_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.9994392456770106, 0.03348423809150351, 0, 0), (-0.011162672994418237, -0.33318403264225366, 0.9427957335095793, 0), (0.03156879681248845, 0.9422670567263177, 0.33337097185588105, -0), (-2.0123009236868468, 2.8835716184473865, 1.4190621625572017, 1.0000000000000002) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "chair_orange_5_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.05995031400972862, 0.9982013623764172, 1.7347234759768082e-18, 0), (-0.2451825302512558, -0.014725255076059226, 0.9693650982589262, 0), (0.9676215617222094, 0.05811374203069405, 0.24562431939338367, -0), (0.41138937560889766, -0.11622706659817506, 0.9460414417048012, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+}
+
