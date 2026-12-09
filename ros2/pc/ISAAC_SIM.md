@@ -530,3 +530,5 @@ More runs on the same question (U-turn layout, dim night, Nano cap, E3 + ee0e7ce
 4 (12 cm) off-track vs 6 (22 cm), no lost lines vs 6, but 11 obstacle stops vs 2. Person test with the car's E3 (no
 one_line_bound): 2/2, stopped 0.50 m, drove on ~1.5 s after the person left. The car's stadium sim decides between 0
 and 0.08 (the rule was added for its carpet slivers).
+Obstacle layout at **0.08**: 5/5, 0.5 rev/min, 8 off-track (worst 14 cm), 5 obstacle stops, no lost lines, closest
+0.052 m: the fewest reversals of the three. Suggested to the car: 0.08, once its stadium sim agrees.
