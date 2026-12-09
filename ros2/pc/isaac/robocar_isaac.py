@@ -45,7 +45,12 @@ ap.add_argument("--cam-pitch", type=float, default=0.044)
 ap.add_argument("--base-to-model", type=float, default=0.1775, help="splat model origin is this far ahead of base_link (rear axle)")
 ap.add_argument("--render-w", type=int, default=1600, help="wide pinhole render, warped to the OAK lens")
 ap.add_argument("--fps", type=float, default=30.0)
-ap.add_argument("--depth", choices=["isaac", "proxy"], default="isaac")
+ap.add_argument("--depth", choices=["floor", "isaac"], default="floor",
+                help="floor: splat depth, but floor pixels get the exact ground-plane depth + OAK stereo noise (see FLOOR_Z)")
+ap.add_argument("--depth-median", type=int, default=7, choices=[0, 3, 5, 7],
+                help="median filter on the depth like the OAK's StereoDepth (HIGH_DENSITY preset: 7x7); 7 = two 5x5 passes")
+ap.add_argument("--floor-band", type=float, default=0.06, help="m: splat points lower than this above the ground plane are floor")
+ap.add_argument("--terrain", default="", help="ground planes the car follows (height, pitch, roll); default: terrain_dataset1.npz next to this script (tools/terrain_from_poses.py, from the real car's poses); 'flat' = level car at z = 0")
 ap.add_argument("--truth-tf", action="store_true")
 ap.add_argument("--rendermode", default="")
 ap.add_argument("--step-mode", choices=["orchestrator", "play"], default="play")
@@ -61,10 +66,13 @@ a, _ = ap.parse_known_args()
 if a.domain == 26 and not a.real_car_domain:
     sys.exit("ROS_DOMAIN_ID 26 is the real car's: refused (use --real-car-domain only when asked to connect to the car)")
 os.environ["ROS_DOMAIN_ID"] = str(a.domain)
-os.environ.setdefault("RMW_IMPLEMENTATION", "rmw_fastrtps_cpp")
-prof = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fastdds_win.xml")
-if os.path.exists(prof):
-    os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = prof
+# Jazzy (Isaac on Windows otherwise falls back to its internal Humble) on rmw_zenoh_cpp through the router that
+# run_setting.sh starts in WSL on 127.0.0.1:7447. Fast DDS can't link Windows and WSL here: mirrored networking
+# gives WSL no address of its own, and Fast DDS drops loopback locators of a participant on another host (machine
+# id differs). Zenoh is plain TCP to the router; loopback only, no multicast scouting, so nothing reaches the LAN.
+os.environ["ROS_DISTRO"] = "jazzy"
+os.environ["RMW_IMPLEMENTATION"] = "rmw_zenoh_cpp"
+os.environ["ZENOH_CONFIG_OVERRIDE"] = 'connect/endpoints=["tcp/127.0.0.1:7447"];listen/endpoints=["tcp/127.0.0.1:0"];scouting/multicast/enabled=false'
 
 # ---------------- the OAK-D Pro W color camera (its factory calibration, from the car's camera_info) ----------------
 W, H = 640, 400
@@ -105,10 +113,34 @@ half_x = np.abs(XN[:, 0]).max() * 1.01; half_y = np.abs(XN[:, 1]).max() * 1.01
 RW = a.render_w; RF = RW / (2 * half_x); RH = int(math.ceil(2 * half_y * RF / 2) * 2)
 MX = (XN[:, 0] * RF + RW / 2 - 0.5).reshape(H, W).astype(np.float32)   # where each OAK pixel samples the render
 MY = (XN[:, 1] * RF + RH / 2 - 0.5).reshape(H, W).astype(np.float32)
+# The real OAK's depth aligned to RGB is a PINHOLE image with the RGB K (no distortion), unlike the RGB itself:
+# on 40 dataset1 depth frames the floor read with K alone is flat (94% within 1.5 cm, edges 0.0 cm) and read through
+# the lens model it bows (38%, edges -2.5 cm). The stack (obstacle_node, costmap) uses K alone. So the published depth
+# is resampled from the render to the K pinhole; the lens-warped depth stays for synth.py's labels.
+_un, _vn = (uu - K[0, 2]) / K[0, 0], (vv - K[1, 2]) / K[1, 1]
+assert np.abs(_un).max() < half_x and np.abs(_vn).max() < half_y, "render FOV too small for the pinhole depth"
+MXP = (_un * RF + RW / 2 - 0.5).astype(np.float32); MYP = (_vn * RF + RH / 2 - 0.5).astype(np.float32)
 x0i = np.clip(np.floor(MX).astype(np.int32), 0, RW - 2); y0i = np.clip(np.floor(MY).astype(np.int32), 0, RH - 2)
 fx_, fy_ = (MX - x0i)[..., None], (MY - y0i)[..., None]
 xn_i = np.clip(np.rint(MX).astype(np.int32), 0, RW - 1); yn_i = np.clip(np.rint(MY).astype(np.int32), 0, RH - 1)
 print(f"OAK lens: {W}x{H}, render {RW}x{RH} pinhole f={RF:.1f}px (FOV {2*math.degrees(math.atan(half_x)):.0f} x {2*math.degrees(math.atan(half_y)):.0f} deg)")
+
+# ---- floor depth (--depth floor) ----
+# The splat's rendered depth is too noisy on the flat floor for the car's floor fit (obstacle_node.fit_floor: 40% of
+# points within 1.5 cm of a plane): measured 27%, std 4.3 cm, and rays through thin splat reach 0.5 m below the floor.
+# The OAK's stereo depth on that floor works on the car, so pixels whose splat point is below --floor-band above the
+# ground plane (or missing) get the exact depth of the ground plane (base_link z = 0; the sim car drives on a flat
+# plane) plus stereo noise. Everything standing up (cones, chairs, people, walls) keeps the splat depth.
+# depth here is z along the optical axis: point = z * (xn, yn, 1); its height = cam_z - z * (yn cos(pitch) + sin(pitch))
+_YN = _vn                                  # depth pixels are K-pinhole (see MXP)
+FLOOR_DEN = _YN * math.cos(a.cam_pitch) + math.sin(a.cam_pitch)
+FLOOR_Z = np.where(FLOOR_DEN > 1e-3, a.cam_z / np.maximum(FLOOR_DEN, 1e-3), np.inf)
+STEREO_K = 0.1 / (283.95 * 0.075)          # OAK-D Pro W: sigma_z = z^2 * 0.1 px / (f 284 px * baseline 7.5 cm)
+
+def floor_depth(dm, rng):
+    floor = (FLOOR_Z < 12.0) & (~np.isfinite(dm) | (dm <= 0.05) | (a.cam_z - dm * FLOOR_DEN < a.floor_band))
+    z = np.where(floor, FLOOR_Z + rng.normal(0, 1, dm.shape) * STEREO_K * FLOOR_Z ** 2, dm)
+    return z, floor
 
 def warp_rgb(img):
     a00 = img[y0i, x0i].astype(np.float32); a01 = img[y0i, x0i + 1]; a10 = img[y0i + 1, x0i]; a11 = img[y0i + 1, x0i + 1]
@@ -127,6 +159,7 @@ from pxr import Gf, Sdf, Usd, UsdGeom
 extensions.enable_extension("isaacsim.ros2.bridge")
 app.update()
 import rclpy
+from rclpy.utilities import get_rmw_implementation_identifier as _rmw_id
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from ackermann_msgs.msg import AckermannDriveStamped
@@ -148,7 +181,29 @@ print("rendermode:", carb.settings.get_settings().get("/rtx/rendermode"))
 # car pose = base_link (rear axle middle) in the world; the splat model's origin is base_to_model ahead of it
 xf = UsdGeom.Xformable(car_prim)
 xf.ClearXformOpOrder()
-op_t = xf.AddTranslateOp(); op_r = xf.AddRotateZOp()
+op_t = xf.AddTranslateOp(); op_r = xf.AddRotateZOp(); op_pitch = xf.AddRotateYOp(); op_roll = xf.AddRotateXOp()
+
+# ---- terrain: the scanned courtyard floor is not the flat z = 0 plane. From the real car's own poses (dataset1):
+# ground height p5..p95 -2.5..+4.5 cm, pitch -0.8..+1.6 deg, roll -2.8..+2.0 deg. A level car at z = 0 saw the floor
+# ~2 deg tilted and up to 7 cm off, which moves the track lines in the image and broke the stack's floor fit.
+TERRAIN = None
+_tp = a.terrain or os.path.join(os.path.dirname(os.path.abspath(__file__)), "terrain_dataset1.npz")
+if a.terrain != "flat" and os.path.exists(_tp):
+    _t = np.load(_tp)
+    TERRAIN = (_t["origin"].astype(float), float(_t["cell"]), _t["abc"].astype(float))
+    print(f"terrain: {os.path.basename(_tp)} {TERRAIN[2].shape[1]}x{TERRAIN[2].shape[0]} cells of {TERRAIN[1]} m", flush=True)
+else:
+    print("terrain: flat (z = 0, level)", flush=True)
+
+def ground(x, y, yaw):
+    """-> (z, pitch nose-up rad, roll left-up rad) of the ground at (x, y) for heading yaw."""
+    if TERRAIN is None: return 0.0, 0.0, 0.0
+    o, c, abc = TERRAIN
+    i = int(np.clip(round((x - o[0]) / c), 0, abc.shape[1] - 1)); j = int(np.clip(round((y - o[1]) / c), 0, abc.shape[0] - 1))
+    ga, gb, gc = abc[j, i]
+    z = gc + ga * (x - (o[0] + i * c)) + gb * (y - (o[1] + j * c))
+    cy_, sy_ = math.cos(yaw), math.sin(yaw)
+    return z, math.atan(ga * cy_ + gb * sy_), math.atan(-ga * sy_ + gb * cy_)
 # camera on the car: base_link -> oak (x, z, pitch down); USD cameras look down -Z with +Y up
 cam = UsdGeom.Camera.Define(stage, Sdf.Path(a.car_prim).AppendChild("OakCam"))
 cam.CreateFocalLengthAttr(10.0)
@@ -192,6 +247,9 @@ def _warp_depth(src: wp.array2d(dtype=wp.float32), mx: wp.array2d(dtype=wp.float
     out[i, j] = src[y, x]
 
 _out_rgb = wp.zeros((H, W, 3), dtype=wp.uint8, device="cuda"); _out_dep = wp.zeros((H, W), dtype=wp.float32, device="cuda")
+_mxp = wp.array(MXP, dtype=wp.float32, device="cuda"); _myp = wp.array(MYP, dtype=wp.float32, device="cuda")
+_out_depp = wp.zeros((H, W), dtype=wp.float32, device="cuda")
+_last = {}
 
 def gpu_frame():
     """-> (bgr uint8 HxWx3, depth m float32 HxW) through the OAK lens, or None before the first frame."""
@@ -202,7 +260,13 @@ def gpu_frame():
     d2 = d if len(d.shape) == 2 else d.reshape((d.shape[0], d.shape[1]))
     wp.launch(_warp_rgb, dim=(H, W), inputs=[r3, _mx, _my, _out_rgb], device="cuda")
     wp.launch(_warp_depth, dim=(H, W), inputs=[d2, _mx, _my, _out_dep], device="cuda")
+    _last["d2"] = d2
     return _out_rgb.numpy(), _out_dep.numpy()
+
+def depth_pinhole():
+    """-> depth m float32 HxW as the real OAK publishes it: K pinhole, aligned to RGB (call after gpu_frame)."""
+    wp.launch(_warp_depth, dim=(H, W), inputs=[_last["d2"], _mxp, _myp, _out_depp], device="cuda")
+    return _out_depp.numpy()
 
 
 # ---------------- start pose ----------------
@@ -228,8 +292,12 @@ print(f"start: base_link at ({x:.2f}, {y:.2f}) yaw {math.degrees(yaw):.0f} deg")
 
 def place_car():
     c, s_ = math.cos(car["yaw"]), math.sin(car["yaw"])
-    op_t.Set(Gf.Vec3d(car["x"] + a.base_to_model * c, car["y"] + a.base_to_model * s_, 0.0))
+    mx_, my_ = car["x"] + a.base_to_model * c, car["y"] + a.base_to_model * s_
+    gz, car["pitch"], car["roll"] = ground(mx_, my_, car["yaw"])
+    op_t.Set(Gf.Vec3d(mx_, my_, gz))
     op_r.Set(math.degrees(car["yaw"]))
+    op_pitch.Set(-math.degrees(car["pitch"]))        # USD rotateY(+) puts the nose down
+    op_roll.Set(math.degrees(car["roll"]))
 
 place_car()
 
@@ -244,6 +312,8 @@ ppl_pos = []
 # ---------------- ROS ----------------
 rclpy.init()
 node = rclpy.create_node("robocar_isaac")
+print(f"ROS: {os.environ.get('ROS_DISTRO')} / {_rmw_id()} / domain {os.environ['ROS_DOMAIN_ID']}", flush=True)
+if _rmw_id() != "rmw_zenoh_cpp": sys.exit(f"wrong RMW {_rmw_id()}: the sim stack in WSL uses rmw_zenoh_cpp")
 latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 RGB_FRAME, IMU_FRAME = "oak_rgb_camera_optical_frame", "oak_imu_frame"
 pub_rgb = node.create_publisher(Image, "oak/rgb/image_raw", qos_profile_sensor_data)
@@ -333,7 +403,11 @@ def physics():
         if k % 2 == 0:                                   # IMU 100 Hz
             acc_long = (car["v"] - prev_v) / (2 * dt); prev_v = car["v"]
             # oak frame = base_link pitched down by cam_pitch: rotate (a_long, a_lat, g) into it
-            ax_, ay_, az_ = acc_long, car["v"] * w, 9.81
+            # + gravity through the car's tilt on the terrain (the accelerometer reads +g along world up)
+            p_, r_ = car.get("pitch", 0.0), car.get("roll", 0.0)
+            ax_ = acc_long + 9.81 * math.sin(p_)
+            ay_ = car["v"] * w + 9.81 * math.sin(r_) * math.cos(p_)
+            az_ = 9.81 * math.cos(p_) * math.cos(r_)
             pc_, ps_ = math.cos(a.cam_pitch), math.sin(a.cam_pitch)
             ax_o, az_o = pc_ * ax_ - ps_ * az_, ps_ * ax_ + pc_ * az_
             gx_o, gz_o = -ps_ * w, pc_ * w
@@ -393,10 +467,29 @@ try:
             if empty > 50: sys.exit("camera gives no images (50 empty frames)")
             continue
         bgr, dm = got
+        dm = depth_pinhole()
         T.append(time.perf_counter())
         T.append(time.perf_counter())
-        dm = np.where(np.isfinite(dm) & (dm > 0.05) & (dm < 12.0), dm * (1 + rng.normal(0, 0.003, dm.shape)), 0)
+        floor_px = None
+        if a.depth == "floor":
+            dm, floor_px = floor_depth(dm, rng)
+        noise = rng.normal(0, 0.003, dm.shape)
+        if floor_px is not None: noise[floor_px] = 0.0          # floor pixels already carry stereo noise
+        dm = np.where(np.isfinite(dm) & (dm > 0.05) & (dm < 12.0), dm * (1 + noise), 0)
         dmm = (dm * 1000).astype(np.uint16)
+        # the OAK filters its depth on the device (oak_node: HIGH_DENSITY preset = 7x7 median). Without it the splat's
+        # floaters (faint Gaussians hanging along the recording camera's path, i.e. on the car's line) came through as
+        # isolated points 0.1-0.6 m up, which the costmap piled into obstacles until the car was boxed in (smoke run).
+        if a.depth_median:
+            import cv2
+            for _ in range(2 if a.depth_median == 7 else 1):
+                dmm = cv2.medianBlur(dmm, min(a.depth_median, 5))
+            # stereo error is spatially correlated (subpixel disparity error varies smoothly), so on the real car it
+            # survives the median: the dataset1 floor reads ~94% within 1.5 cm of a plane. Add it after the median:
+            # a coarse random field (patches ~16 px) upsampled, sigma_z = STEREO_K z^2 (OAK-D Pro W stereo geometry).
+            field = cv2.resize(rng.normal(0, 1, (H // 16 + 1, W // 16 + 1)).astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC)
+            zf = dmm.astype(np.float32) / 1000.0
+            dmm = np.where(dmm > 0, np.clip((zf + field * STEREO_K * zf * zf) * 1000.0, 1, 65535), 0).astype(np.uint16)
         T.append(time.perf_counter())
         info = caminfo(stamp)
         img = Image(height=H, width=W, encoding="bgr8", step=W * 3, data=bgr.tobytes()); img.header = info.header
@@ -414,6 +507,7 @@ try:
             pub_status.publish(String(data=json.dumps({"fps": round(fps, 1), "v": round(car["v"], 3), "steer": round(car["steer"], 3),
                                                        "stalled": car["stalled"], "x": round(car["x"], 2), "y": round(car["y"], 2),
                                                        "depth_valid_pct": round(100 * float((dmm > 0).mean()), 1),
+                                                       "depth_floor_pct": round(100 * float(floor_px.mean()), 1) if floor_px is not None else None,
                                                        "people": [[round(px, 2), round(py, 2), w] for px, py, w in ppl_pos]})))
             last_status = time.monotonic()
             if frames % 150 < 31: print(f"sim: {fps:.1f} fps [render, rgb+warp, depth+warp, publish ms: {np.round(np.mean(tim[-30:], 0), 1).tolist()}], car ({car['x']:.2f}, {car['y']:.2f}) v {car['v']:.2f} steer {car['steer']:.3f}", flush=True)

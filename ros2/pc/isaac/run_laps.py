@@ -45,7 +45,7 @@ def outline_max_offset(x, y, yaw):
     pts = [(x + c * dx - s_ * dy, y + s_ * dx + c * dy) for dx in (-REAR, BUMPER) for dy in (-WIDTH / 2, WIDTH / 2)]
     return max(abs(project(px, py)[1]) for px, py in pts)
 
-topics = ["/planner/state", "/costmap/status", "/ackermann_cmd", "/odom", "/odometry/filtered", "/sim/ground_truth",
+topics = ["/planner/state", "/costmap/status", "/costmap/local", "/costmap/walls", "/planner/path", "/ackermann_cmd", "/odom", "/odometry/filtered", "/sim/ground_truth",
           "/sim/status", "/speed_limit", "/obstacles/nearest", "/autonomy/enable", "/drive_gate/state", "/imu/yaw"]
 bag = subprocess.Popen(["ros2", "bag", "record", "-s", "mcap", "-o", os.path.join(a.out, "bag"), *topics],
                        stdout=open(os.path.join(a.out, "record.log"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -66,10 +66,13 @@ def holder():
 threading.Thread(target=holder, daemon=True).start()
 
 t_wait = time.monotonic()
-while (st["truth"] is None or st["state"] is None) and time.monotonic() - t_wait < 120: time.sleep(0.2)
+while st["truth"] is None and time.monotonic() - t_wait < 120: time.sleep(0.2)
 if st["truth"] is None: sys.exit("no /sim/ground_truth: is robocar_isaac.py running on this domain?")
-if st["state"] is None: sys.exit("no /planner/state: is sim_stack.launch.py running?")
 time.sleep(3.0)                                   # EKF: stand still ~1 s first (gyro bias, up from gravity)
+# the planner publishes /planner/state only while enabled (its tick returns early when off), so enable first
+hold.set(); t_wait = time.monotonic()
+while st["state"] is None and time.monotonic() - t_wait < 30: time.sleep(0.2)
+if st["state"] is None: sys.exit("no /planner/state 30 s after enabling: is sim_stack.launch.py running?")
 print(f"ready: sim {st['status']}, track {LEN:.1f} m, half width {HW} m", flush=True)
 
 def pose():
