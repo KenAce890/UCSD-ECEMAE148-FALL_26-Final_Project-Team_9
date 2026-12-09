@@ -261,6 +261,8 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
     C = np.array([c for c, _, _ in chain])
     if len(C) == 1:
         if chain[0][2] < min_elong or lens[0] < min_single_len:
+            if stats is not None:                       # one dash in view, too short or round to set the direction
+                stats["single_rejected"] = stats.get("single_rejected", 0) + 1
             return None
         T = np.array([chain[0][1]])
     else:                                               # tangent at each dash from its neighbors in the chain

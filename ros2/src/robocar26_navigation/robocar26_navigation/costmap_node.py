@@ -130,6 +130,8 @@ class CostmapNode(Node):
         self.virtual_offset = P("virtual_line_offset_m", 0.61)
         self.dash_max_len = P("virtual_dash_max_len_m", 0.6)   # longer/wider yellow-ish blobs are not dashes (see
         self.dash_max_w = P("virtual_dash_max_w_m", 0.25)      #   linefind.yellow_edges: orange-brown ground borders)
+        self.dash_min_len = P("virtual_dash_min_len_m", 0.05)          # specks shorter than this are not dashes
+        self.dash_min_single = P("virtual_dash_min_single_m", 0.15)    # one dash alone sets the direction only this long
         self.dash_near_line = P("virtual_dash_near_line_m", 0.25)
         self.dash_on_track = P("virtual_dash_on_track", True)
         self.img_w = P("image_width", 320)            # work at this width (color is scaled down)
@@ -330,9 +332,11 @@ class CostmapNode(Node):
                 yel = yel & track
             ed = yellow_edges(P, yel, h, w, self.virtual_offset, extend=self.virtual_extend_m,
                               max_dash_len=self.dash_max_len, max_dash_w=self.dash_max_w, stats=ds,
+                              min_dash_len=self.dash_min_len, min_single_len=self.dash_min_single,
                               lines_xy=P[line][::max(1, int(line.sum()) // 1500), :2], near_line=self.dash_near_line)
             self.stats["dashes_kept"] = self.stats.get("dashes_kept", []) + ds.get("kept", [])
             self.stats["dashes_rejected"] = self.stats.get("dashes_rejected", []) + ds.get("rejected", [])
+            self.stats["single_dash_rejected"] = self.stats.get("single_dash_rejected", 0) + ds.get("single_rejected", 0)
             self.stats["virtual"] = 0
             if ed is not None:
                 e = np.vstack(ed)
@@ -529,6 +533,8 @@ class CostmapNode(Node):
             "offtrack_cells": int((L["offtrack"] > self.thr["offtrack"]).sum()),
             "line_map_cells": int((self.lines_map > self.thr["walls"]).sum()), "prior": self.prior is not None,
             "virtual_cells": int(self.stats.get("virtual", 0)),
+            "dashes_kept_n": len(self.stats.get("dashes_kept", [])), "dashes_rejected_n": len(self.stats.get("dashes_rejected", [])),
+            "single_dash_rejected": self.stats.pop("single_dash_rejected", 0),
             "dashes_kept": self.stats.pop("dashes_kept", [])[:20], "dashes_rejected": self.stats.pop("dashes_rejected", [])[:20]})))
         self.stats["frames"] = 0
 

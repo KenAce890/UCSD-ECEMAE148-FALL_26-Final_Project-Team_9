@@ -499,3 +499,27 @@ live view), a wall in the middle of the lane; the corridor squeezed right past t
 the outer line, where the paint gap at s 24 let it go on. So by day E8 is 3-4/5 with obstacles vs 5/5 at night. Next:
 the yellow test for bright, low-saturation dashes close to the camera (`yellow_s_min` 60 / `yellow_v_min`), checked
 on the real day frames before any change.
+
+### The car's dash filter (ee0e7ce) at night, and the day dash (2026-12-09 morning)
+
+E3 (virtual_lines + backup_full_distance + offtrack_cost 99) with ee0e7ce's dash filter, dim night, Nano cap, 5 laps:
+
+| Layout, setting | Laps | Rev/min | In U-turn | Off-track (worst) | Virtual lines in | Lone dash turned down |
+|---|---|---|---|---|---|---|
+| obstacles, E3 + ee0e7ce | 5/5 | 0.8 | 1 | 6 (22 cm) | 28 % | - |
+| U-turn, E3 + ee0e7ce (run 1) | 5/5 | 1.5 | 8 | 9 (64 cm) | 28 % | - |
+| U-turn, E3 + ee0e7ce (run 2, S0) | 5/5 | 1.0 | 2 | 4 (62 cm) | 31 % | 2009 of 6023 frames |
+| U-turn, + virtual_dash_on_track false | 5/5 | 0.9 | 1 | 10 (57 cm) | 31 % | - |
+| **U-turn, + virtual_dash_min_single_m 0** (S1) | 5/5 | 0.6 | **0** | **0** | **55 %** | 276 of 5864 |
+| U-turn, before ee0e7ce (E2, 12-08) | 5/5 | 0.1 | 0 | 4 (11 cm) | 64 % | - |
+
+What cuts the virtual lines at night is the lone-dash rule (one dash alone needs 0.15 m): far dashes break into
+pieces (kept dashes: median 0.10 m long, 3-4 cm wide), so in a third of the frames the only dash in view is too short.
+The on-track rule and the size rules cost little here (logged rejections are < 5 cm specks; "near a line" 4-10 per
+run). Width can't tell night dash pieces from the stadium's 2 cm carpet slivers, so the carpet guard should be the
+on-track rule. Both thresholds are parameters now (`virtual_dash_min_len_m` 0.05, `virtual_dash_min_single_m` 0.15,
+the car's values) and /costmap/status counts `single_dash_rejected`, `dashes_kept_n`, `dashes_rejected_n`.
+
+**The day dash, corrected:** the near dash read as a white line by day (above) is the splat, not the line finder: at
+s 22 the splat's dash is washed out to cream (saturation 58, the yellow test needs 60); on the real day frames
+(T7 linebench ds2_00659, ds2_01379) the near dashes are well saturated and stay dashes. No line-finder change.
