@@ -21,31 +21,48 @@ ap.add_argument("--max-lap-s", type=float, default=240.0)
 ap.add_argument("--stuck-s", type=float, default=60.0)
 ap.add_argument("--align", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "courtyard_align.json"))
 ap.add_argument("--courtyard", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "courtyard.npz"))
-ap.add_argument("--half-width", type=float, default=0.0, help="track half width at the lines (default: courtyard.npz)")
+ap.add_argument("--half-width", type=float, default=0.565,
+                help="track half width at the lines: navigation.yaml track_width_m 1.13 / 2 (courtyard.npz says 0.70, too wide); 0 = courtyard.npz")
+ap.add_argument("--lines", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "track_dataset1_lines.npz"),
+                help="centerline and line distance measured from the real car's frames (tools/track_lines_map.py); "
+                     "used instead of courtyard.npz + --half-width when it exists")
 a = ap.parse_args()
 if os.environ.get("ROS_DOMAIN_ID") == "26": sys.exit("ROS_DOMAIN_ID 26 is the real car's: source ros2/pc/sim_env.sh")
 os.makedirs(a.out, exist_ok=True)
 
-z = np.load(a.courtyard); A = json.load(open(a.align))["courtyard_to_world"]
-C = (np.array(A["R"]) @ z["center"].T).T + np.array(A["t"])
+if os.path.exists(a.lines):
+    # the courtyard.npz centerline (ICP-aligned) was 0.16 m off the real dashes typically, up to 0.48 m in the
+    # planter U-turn: off-track events counted against it were wrong. This one is the dashes the real car's line
+    # finder saw, and HWS the line-center distance from them at each point (median 0.64 m).
+    Lz = np.load(a.lines); C = Lz["center"]; HWS = Lz["half_width"]
+else:
+    z = np.load(a.courtyard); A = json.load(open(a.align))["courtyard_to_world"]
+    C = (np.array(A["R"]) @ z["center"].T).T + np.array(A["t"])
+    HWS = np.full(len(C), a.half_width or float(z["half_width"]))
 seg = np.diff(np.vstack([C, C[:1]]), axis=0); S = np.r_[0, np.cumsum(np.hypot(*seg.T))]; LEN = S[-1]
-HW = a.half_width or float(z["half_width"])
+HW = float(np.median(HWS))
 LENGTH, WIDTH, BUMPER = 0.483, 0.279, 0.419          # robot.yaml
 REAR = LENGTH - BUMPER
 
-def project(x, y):
-    """-> (s along the centerline, signed lateral offset +left)."""
+def project(x, y, idx=False):
+    """-> (s along the centerline, signed lateral offset +left[, centerline index])."""
     p = np.array([x, y]); d = p - C; t = np.clip(np.einsum("ij,ij->i", d, seg) / np.einsum("ij,ij->i", seg, seg), 0, 1)
     q = C + seg * t[:, None]; k = int(np.argmin(np.hypot(*(p - q).T)))
     n = np.array([-seg[k, 1], seg[k, 0]]) / np.hypot(*seg[k])
-    return S[k] + t[k] * np.hypot(*seg[k]), float((p - q[k]) @ n)
+    out = (S[k] + t[k] * np.hypot(*seg[k]), float((p - q[k]) @ n))
+    return out + (k,) if idx else out
 
 def outline_max_offset(x, y, yaw):
     c, s_ = math.cos(yaw), math.sin(yaw)
     pts = [(x + c * dx - s_ * dy, y + s_ * dx + c * dy) for dx in (-REAR, BUMPER) for dy in (-WIDTH / 2, WIDTH / 2)]
-    return max(abs(project(px, py)[1]) for px, py in pts)
+    """how far the car's outline reaches past the line center (> 0 = a corner over the line)"""
+    best = -9.0
+    for px, py in pts:
+        _, lat, k = project(px, py, idx=True)
+        best = max(best, abs(lat) - HWS[k])
+    return best
 
-topics = ["/planner/state", "/costmap/status", "/costmap/local", "/costmap/walls", "/planner/path", "/ackermann_cmd", "/odom", "/odometry/filtered", "/sim/ground_truth",
+topics = ["/planner/state", "/costmap/status", "/costmap/local", "/costmap/walls", "/planner/path", "/obstacles/points", "/obstacles/floor", "/ackermann_cmd", "/odom", "/odometry/filtered", "/sim/ground_truth",
           "/sim/status", "/speed_limit", "/obstacles/nearest", "/autonomy/enable", "/drive_gate/state", "/imu/yaw"]
 bag = subprocess.Popen(["ros2", "bag", "record", "-s", "mcap", "-o", os.path.join(a.out, "bag"), *topics],
                        stdout=open(os.path.join(a.out, "record.log"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -91,8 +108,8 @@ try:
         x, y, yaw = pose(); s_, lat = project(x, y)
         ds = (s_ - s_prev + LEN / 2) % LEN - LEN / 2; s_prev = s_; prog += ds
         mo = outline_max_offset(x, y, yaw); max_off = max(max_off, mo)
-        if mo > HW and not off_now: off += 1
-        off_now = mo > HW
+        if mo > 0 and not off_now: off += 1
+        off_now = mo > 0
         r = st["cmd_v"] < -0.05
         if r and not rev_prev: rev += 1
         rev_prev = r
@@ -100,8 +117,8 @@ try:
         if prog >= (len(laps) + 1) * LEN:
             now = time.monotonic()
             laps.append({"lap": len(laps) + 1, "time_s": round(now - t_lap, 1), "off_track_events": off, "reversals": rev,
-                         "max_outline_offset_m": round(max_off, 3)})
-            print(f"lap {len(laps)}: {now - t_lap:.1f} s, off-track {off}, reversals {rev}, outline up to {max_off:.2f} m from center", flush=True)
+                         "max_outline_past_line_m": round(max_off, 3)})
+            print(f"lap {len(laps)}: {now - t_lap:.1f} s, off-track {off}, reversals {rev}, outline up to {max_off:.2f} m past the line center", flush=True)
             t_lap, off, rev, max_off = now, 0, 0, 0.0
         if time.monotonic() - t_best > a.stuck_s: reason = f"stuck: no progress for {a.stuck_s:.0f} s at s={s_:.1f}"; break
         if time.monotonic() - t_lap > a.max_lap_s: reason = f"lap over {a.max_lap_s:.0f} s at s={s_:.1f}"; break

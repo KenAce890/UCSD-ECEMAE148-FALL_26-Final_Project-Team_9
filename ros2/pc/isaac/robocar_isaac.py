@@ -59,8 +59,19 @@ ap.add_argument("--people", nargs="*", default=[], help="animated people crossin
 ap.add_argument("--people-style", default="rl", choices=["rl", "biped"])
 ap.add_argument("--synth", type=int, default=0, help="write N synthetic training frames instead of running the car (synth.py)")
 ap.add_argument("--synth-out", default="C:/Users/cngam/isaac_assets/synth")
+ap.add_argument("--replay", default="", help="JSON [[name, x, y, yaw_rad], ...] of base_link poses (e.g. the real car's): "
+                "render the camera at each, save NAME.jpg (+ NAME.png pinhole depth, mm) into --replay-out, then exit")
+ap.add_argument("--replay-out", default="C:/Users/cngam/isaac_assets/replay")
+# night camera. The splat already IS the night (built from the car's own night frames): at the real car's poses the
+# line finder sees nearly what it sees on the real frames (U-turn: white-line px 455 vs 650, no line in 7% vs 3%,
+# 2026-12-08). --night-contrast < 1 makes a darker night: paint closer to the floor (I' = m + c (I - m), m = the
+# image median) plus sensor grain. 0.6 + 5: no white line in 33% of the U-turn frames, like the 12-08 night runs.
+ap.add_argument("--night-contrast", type=float, default=1.0)
+ap.add_argument("--depth-support", type=int, default=1, help="1: drop depth points floating in the air (depth_support.py)")
+ap.add_argument("--night-noise", type=float, default=0.0, help="grain sigma (8-bit levels)")
 ap.add_argument("--max-frames", type=int, default=0, help="stop after this many camera frames (tests)")
-ap.add_argument("--save-frames", default="", help="folder: save every 30th camera frame (debug)")
+ap.add_argument("--save-frames", default="", help="folder: save camera frames (debug, videos: tools/run_video.py)")
+ap.add_argument("--save-every", type=int, default=30, help="with --save-frames: every Nth frame (depth only at 30+)")
 a, _ = ap.parse_known_args()
 
 if a.domain == 26 and not a.real_car_domain:
@@ -136,6 +147,10 @@ _YN = _vn                                  # depth pixels are K-pinhole (see MXP
 FLOOR_DEN = _YN * math.cos(a.cam_pitch) + math.sin(a.cam_pitch)
 FLOOR_Z = np.where(FLOOR_DEN > 1e-3, a.cam_z / np.maximum(FLOOR_DEN, 1e-3), np.inf)
 STEREO_K = 0.1 / (283.95 * 0.075)          # OAK-D Pro W: sigma_z = z^2 * 0.1 px / (f 284 px * baseline 7.5 cm)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from depth_support import DepthSupport
+support = DepthSupport(K, H, W, a.cam_z, a.cam_pitch)
 
 def floor_depth(dm, rng):
     floor = (FLOOR_Z < 12.0) & (~np.isfinite(dm) | (dm <= 0.05) | (a.cam_z - dm * FLOOR_DEN < a.floor_band))
@@ -450,6 +465,23 @@ if a.synth:
               W=W, H=H, cam_x=a.cam_x, cam_z=a.cam_z, cam_pitch=a.cam_pitch, centerline=centerline(),
               half_width=float(z_["half_width"]), people=people)
     ex.shutdown(timeout_sec=1.0); node.destroy_node(); rclpy.try_shutdown(); app.close(); sys.exit(0)
+if a.replay:                                         # same views as the real camera: sim vs real side by side
+    import cv2
+    stop.set(); os.makedirs(a.replay_out, exist_ok=True)
+    poses = json.load(open(a.replay))
+    for name, px_, py_, pyaw in poses:
+        car["x"], car["y"], car["yaw"], car["v"] = float(px_), float(py_), float(pyaw), 0.0
+        place_car()
+        for _ in range(4): app.update()
+        got = gpu_frame()
+        if got is None: continue
+        bgr, _ = got
+        dm, _ = floor_depth(depth_pinhole(), rng) if a.depth == "floor" else (depth_pinhole(), None)
+        cv2.imwrite(os.path.join(a.replay_out, f"{name}.jpg"), bgr, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        cv2.imwrite(os.path.join(a.replay_out, f"{name}.png"),
+                    np.where(np.isfinite(dm) & (dm > 0.05) & (dm < 12.0), dm * 1000, 0).astype(np.uint16))
+    print(f"replay: {len(poses)} poses -> {a.replay_out}", flush=True)
+    ex.shutdown(timeout_sec=1.0); node.destroy_node(); rclpy.try_shutdown(); app.close(); sys.exit(0)
 try:
     while app.is_running() and not quit_req.is_set():
         tf0 = time.monotonic()
@@ -467,12 +499,21 @@ try:
             if empty > 50: sys.exit("camera gives no images (50 empty frames)")
             continue
         bgr, dm = got
+        if a.night_contrast != 1.0 or a.night_noise > 0:
+            f_ = bgr.astype(np.float32); m_ = float(np.median(f_))
+            f_ = m_ + a.night_contrast * (f_ - m_)
+            if a.night_noise > 0:
+                f_ += rng.normal(0, a.night_noise, f_.shape[:2]).astype(np.float32)[..., None] + \
+                    rng.normal(0, a.night_noise * 0.5, f_.shape).astype(np.float32)
+            bgr = np.clip(f_, 0, 255).astype(np.uint8)
         dm = depth_pinhole()
         T.append(time.perf_counter())
         T.append(time.perf_counter())
         floor_px = None
         if a.depth == "floor":
             dm, floor_px = floor_depth(dm, rng)
+        if a.depth_support:
+            dm, n_float = support(dm)
         noise = rng.normal(0, 0.003, dm.shape)
         if floor_px is not None: noise[floor_px] = 0.0          # floor pixels already carry stereo noise
         dm = np.where(np.isfinite(dm) & (dm > 0.05) & (dm < 12.0), dm * (1 + noise), 0)
@@ -498,10 +539,11 @@ try:
         T.append(time.perf_counter()); tim.append(np.diff(T) * 1000)
         frames += 1
         if a.max_frames and frames >= a.max_frames: break
-        if a.save_frames and (frames % 30 == 1 or a.max_frames):
+        if a.save_frames and (frames % a.save_every == 1 % a.save_every or a.max_frames):
             from PIL import Image as PI
-            PI.fromarray(bgr[..., ::-1]).save(os.path.join(a.save_frames, f"cam_{frames:05d}.jpg"))
-            PI.fromarray((np.clip(dm / 6.0, 0, 1) * 255).astype(np.uint8)).save(os.path.join(a.save_frames, f"depth_{frames:05d}.png"))
+            PI.fromarray(bgr[..., ::-1]).save(os.path.join(a.save_frames, f"cam_{frames:05d}_{stamp.sec}.{stamp.nanosec:09d}.jpg"), quality=85)
+            if a.save_every >= 30:
+                PI.fromarray((np.clip(dm / 6.0, 0, 1) * 255).astype(np.uint8)).save(os.path.join(a.save_frames, f"depth_{frames:05d}.png"))
         if time.monotonic() - last_status > 1.0:
             fps = frames / (time.monotonic() - t0)
             pub_status.publish(String(data=json.dumps({"fps": round(fps, 1), "v": round(car["v"], 3), "steer": round(car["steer"], 3),
