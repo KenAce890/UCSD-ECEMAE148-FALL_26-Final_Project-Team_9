@@ -1,7 +1,7 @@
 """robocar26 in Isaac Sim: the real car's camera, IMU and wheel odometry on the courtyard track, driven by the
 team's own ROS 2 stack (drive_gate's /ackermann_cmd), standing in for the VESC + OAK-D Pro W.
 Run on Windows with Isaac Sim's Python (see ISAAC_SIM.md):
-  C:\\isaacsim\\python.bat robocar_isaac.py --scene C:\\Users\\cngam\\isaac_assets\\usd\\sim_scene.usda [--headless]
+  C:\\isaacsim\\python.bat robocar_isaac.py --scene C:\\Users\\cngam\\isaac_assets\\usd\\sim_scene_swept.usda [--headless]
 
 Publishes the car's names / types / frames:
   /oak/rgb/image_raw        bgr8 640x400 through the OAK-D Pro W lens (its own rational-polynomial calibration)
@@ -23,7 +23,7 @@ import argparse, json, math, os, sys, threading, time
 import numpy as np
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--scene", default=r"C:\Users\cngam\isaac_assets\usd\sim_scene.usda")
+ap.add_argument("--scene", default=r"C:\Users\cngam\isaac_assets\usd\sim_scene_swept.usda")   # floaters in the recording car's path removed (tools/filter_swept.py)
 ap.add_argument("--car-prim", default="/World/Objects/Robocar")
 ap.add_argument("--headless", action="store_true")
 ap.add_argument("--domain", type=int, default=42)

@@ -52,7 +52,7 @@ ZENOH_CONFIG_OVERRIDE="$ZENOH_ROUTER_CONFIG_OVERRIDE" ros2 run rmw_zenoh_cpp rmw
 ros2 launch ~/team9/ros2/pc/isaac/sim_stack.launch.py  [nav_params:=/path/to/navigation.yaml]
 # Windows PowerShell
 C:\isaacsim\python.bat \\wsl.localhost\Ubuntu-24.04\home\cngamer\team9\ros2\pc\isaac\robocar_isaac.py --headless --start-s 12
-#   the experiments below: --scene C:\Users\cngam\isaac_assets\usd\sim_scene_swept.usda (floaters removed)
+#   default scene: sim_scene_swept.usda (floaters removed; --scene ...\sim_scene.usda for the old one)
 #   night: --night-contrast 0.6 --night-noise 5 (12-08 evening); frames for a video: --save-frames DIR --save-every 4
 # WSL, second shell
 python3 ~/team9/ros2/pc/isaac/run_laps.py --laps 5 --out ~/sim_runs/<label>
