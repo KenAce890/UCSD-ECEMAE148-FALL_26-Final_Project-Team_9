@@ -35,6 +35,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import Bool, Float32, String
 from tf2_ros import Buffer, TransformListener
+from vision_msgs.msg import Detection3DArray
 from visualization_msgs.msg import Marker, MarkerArray
 
 from .common import geometry, tf_to_xyyaw
@@ -68,6 +69,16 @@ class Planner(Node):
         self.stuck_s = P("stuck_s", 0.8)
         self.backup_full = P("backup_full_distance", False)   # false: stop backing up as soon as the obstacle reads clear
         self.person_wait_m = P("person_wait_m", 1.0)      # a person this close near the path: stop and wait
+        # keep waiting after a person was seen until the model has not seen one for this long AND depth shows nothing
+        # where they were last seen (if that spot is in the planned path's way) and nothing within person_wait_m of the
+        # bumper (for up to person_hold_max_s after the last sighting). The model's person flickers frame to frame:
+        # between sightings the planner took them for an obstacle, backed up, went round and drove past them still
+        # standing in the lane (Isaac 2026-12-09, person test). 0 = off (as before).
+        self.person_hold_s = P("person_hold_s", 0.0)
+        self.person_hold_max_s = P("person_hold_max_s", 60.0)
+        self.person_xy = None                             # where the model last saw a person (odom x, y, radius)
+        self.plan_xy = None                               # the last planned path (odom), for "is the person in its way"
+        self.person_t = None
         self.enabled = P("enabled", False)
         # hold-to-drive: > 0 = on only while /autonomy/enable true keeps arriving (gamepad RB held, 20/s); off this
         # long after the last one (button let go, gamepad off or out of range) -> one stop command, then silence
@@ -127,6 +138,7 @@ class Planner(Node):
         self.create_subscription(String, "obstacles/nearest", lambda m: setattr(self, "nearest", json.loads(m.data)), 10)
         self.create_subscription(Float32, "speed_limit", lambda m: setattr(self, "limit", m.data), 10)
         self.create_subscription(Bool, "autonomy/enable", self.on_enable, 10)
+        self.create_subscription(Detection3DArray, "obstacles/detections", self.on_detections, 10)
         self.create_subscription(Bool, "estop", lambda m: m.data and self.on_enable(Bool(data=False)), 10)
         self.pub = self.create_publisher(AckermannDriveStamped, "drive_auto", 10)
         self.pub_path = self.create_publisher(Path, "planner/path", 10)
@@ -169,6 +181,27 @@ class Planner(Node):
 
         near = self.nearest
         pm = near.get("person_m", 99.0)
+        held = False
+        if self.person_hold_s > 0:
+            if pm < self.person_wait_m:
+                self.person_t = now
+            elif self.person_t is not None:
+                since = now - self.person_t
+                # depth: something still standing where the model last saw them (costmap obstacle cells), also a bit
+                # beside the path (outside the obstacle node's path check: the planner went round a person standing
+                # there), but only while that spot is in the planned path's way: a person standing beside the track
+                # (seen again from the U-turn) is no reason to keep waiting (Isaac 2026-12-09)
+                there = (self.person_xy is not None and self.in_plan_way(self.person_xy)
+                         and self.obstacle_near(self.person_xy))
+                held = since < self.person_hold_s or ((near["bumper_m"] < self.person_wait_m or there) and since < self.person_hold_max_s)
+                if not held:
+                    self.person_t = self.person_xy = None
+        if held:                                      # a person was just here: still waiting (no backing up, no going round)
+            self.stopped_since = None
+            if self.mode == "backup":
+                self.mode, self.mode_t = "pause", now
+            return self.send(0.0, 0.0, f"person seen {now - self.person_t:.1f} s ago, something still ahead: waiting"
+                             if now - self.person_t >= self.person_hold_s else f"person seen {now - self.person_t:.1f} s ago: waiting")
         if pm < self.person_wait_m:                   # your rule: a person -> wait (never back up or squeeze past)
             self.stopped_since = None
             if self.mode == "backup":
@@ -323,6 +356,45 @@ class Planner(Node):
             g.data[j0:j1, i0:i1][d2 <= self.nogo_r ** 2] = 100
         return g
 
+    def on_detections(self, m):
+        """remember where the model saw a person (odom), for person_hold_s."""
+        if self.person_hold_s <= 0:
+            return
+        ps = [d for d in m.detections if d.results and d.results[0].hypothesis.class_id == "person"]
+        if not ps:
+            return
+        try:
+            tr = self.tf.lookup_transform("odom", "base_link", rclpy.time.Time()).transform
+        except Exception:  # noqa: BLE001
+            return
+        x0, y0, yaw0 = tf_to_xyyaw(tr)
+        d = min(ps, key=lambda d: d.bbox.center.position.x)
+        bx, by = d.bbox.center.position.x, d.bbox.center.position.y
+        c, s_ = math.cos(yaw0), math.sin(yaw0)
+        self.person_xy = (x0 + c * bx - s_ * by, y0 + s_ * bx + c * by, max(0.35, d.bbox.size.y / 2 + 0.15))
+
+    def in_plan_way(self, p):
+        """p = (x, y, r) in odom within the car's half width + 0.1 m of the planned path's first 2 m."""
+        if self.plan_xy is None or len(self.plan_xy) == 0:
+            return True                                   # no plan to compare with: assume in the way
+        xy = self.plan_xy
+        seg = np.r_[0.0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]
+        xy = xy[seg <= 2.0]
+        return bool(np.min(np.hypot(xy[:, 0] - p[0], xy[:, 1] - p[1])) < p[2] + self.half_w + 0.1)
+
+    def obstacle_near(self, p):
+        """costmap obstacle cells (depth points; not track lines) within p's radius of p = (x, y, r) in odom."""
+        if self.cost is None:
+            return False
+        x, y, r = p
+        g = np.arange(-r, r + 1e-6, self.cost.res)
+        xs, ys = np.meshgrid(g, g)
+        k = xs ** 2 + ys ** 2 <= r * r
+        xs, ys = xs[k] + x, ys[k] + y
+        v = self.cost.sample(xs, ys)
+        wl = self.walls.sample(xs, ys) if self.walls is not None else np.zeros_like(v)
+        return bool(((v >= 100) & (wl < 100)).sum() >= 3)
+
     def send(self, speed, steer, why, extra=None):
         m = AckermannDriveStamped()
         m.header.stamp = self.get_clock().now().to_msg()
@@ -347,6 +419,7 @@ class Planner(Node):
             p.pose.orientation.z, p.pose.orientation.w = math.sin(ph[k] / 2), math.cos(ph[k] / 2)
             path.poses.append(p)
         self.pub_path.publish(path)
+        self.plan_xy = np.array([[p.pose.position.x, p.pose.position.y] for p in path.poses]) if path.poses else None
         ma = MarkerArray()
         for i, (bound, col) in enumerate(((lb, (0.2, 0.6, 1.0)), (ub, (1.0, 0.6, 0.2)))):
             mk = Marker(header=path.header, ns="corridor", id=i, type=Marker.LINE_STRIP, action=Marker.ADD)

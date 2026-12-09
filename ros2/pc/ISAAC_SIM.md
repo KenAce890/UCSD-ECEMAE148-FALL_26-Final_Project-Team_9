@@ -430,3 +430,29 @@ All 5 line touches (2-13 cm of the car's outline past the line's center) are in 
 obstacle: the U-turn is tighter than the car's 0.84 m full-lock circle, as without obstacles (same 6-13 cm there).
 Best sim setting so far: E (virtual lines, full back-up) + `one_line_bound_m: 0.19` + `offtrack_cost: 99`; the car's
 navigation.yaml keeps 70 / -1 until a track test.
+
+## A person in the lane, and the Nano's CPU/RAM (Isaac, 2026-12-09)
+
+**Test.** `--people stand@25:10:2.2`: a person stands in the middle of the lane at s 25; once the car has been within
+1.5 m of them for 10 s they walk 2.2 m to the side (off the track) and stay there. Dim night, dataset2 obstacles, 2
+laps. The rule (from the user): stop, never back up toward the person or go round them, drive on only once they are
+gone and the path is clear.
+
+| Planner | Laps | Closest bumper to the person | What happened |
+|---|---|---|---|
+| E6 (no person hold) | 2 | - | drove past them: the model's "person" flickers frame to frame; between sightings the planner saw a plain obstacle, backed up and went round |
+| + hold while the model saw them in the last 2 s | 0 | 0.3-0.5 m beside | waited, then went round: the person stood 0.3-0.5 m beside the path, outside the obstacle node's path check |
+| + depth anywhere in a 1.2 x 1.2 m box ahead | 0 | 0.74 m | waited correctly, never drove on: a fixed object near the left line kept the box "occupied" |
+| + depth only where the model last saw them | 0 | 0.68 m | waited, drove on after they left, then stuck in the U-turn: it saw the person again, now standing beside the track, and waited for good |
+| **+ only if that spot is in the planned path's way** (`person_hold_s: 2.0`, now the default) | **2/2** | **0.56 m** | stopped, waited ~11 s while they stood there (no back-up, no going round), drove on ~2 s after they left, passed them standing beside the track on lap 2, 0 off-track |
+
+Also needed (`yellow_object_margin_px: 6`, default 0): with the green chair's bottom edge right on the floor, its
+legs and lower slats (yellow-green, touching the floor) still read as a dash and made a false virtual line through the
+chair (stuck at s 14.5). Yellow pixels within 6 px of a model obstacle/person mask are no longer dashes.
+
+**The Nano's budget in the sim.** `NANO_CPU=0.95 NANO_MEM=3.5G bash run_setting.sh ...` runs the driving nodes in a
+systemd scope with that much CPU (PC cores) and memory, and logs CPU / throttling / memory to `nano_load.csv`
+(summary in `nano_cap.txt`). The model (nn_sim) runs outside the cap: on the car it runs on the OAK. Why 0.95: the
+Nano's line-finder benchmark (`/mnt/t7/robocar/linebench`) takes 10.6 ms/frame on the Nano (d167303) and 2.85 ms on
+this PC (Ryzen 7 9800X3D), so a PC core ~ 3.7 Nano cores; with VIGS running ~3.5 of the Nano's 6 cores are left for
+driving. The person run above (2/2) ran under this cap.

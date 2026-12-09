@@ -36,6 +36,8 @@ costmap_node:
     yellow_v_min: 60
     yellow_s_above_floor: 35     # ... and this much more saturated than the floor around it (warm night lamps make
     yellow_local_px: 25          #     the whole floor yellowish), within this window
+    yellow_object_margin_px: 0   # >0: yellow pixels within this many px (at 320 wide) of a model obstacle/person mask are not a dash (Isaac: the green chair's legs, 6)
+    model_obstacles: false       # also mark the bottom of each model obstacle mask (on the floor, by depth) as an obstacle
     offtrack_cost: 99            # the model's not-track mask is a hard edge (70 = drivable). Isaac E6 2026-12-09: 5/5 laps with obstacles
     # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
     # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
@@ -61,6 +63,9 @@ planner:
     min_speed: 0.3               # m/s: the motor stalls at 0.2; slower moving commands round to 0.3 (or to 0)
     max_speed: 0.8               # m/s (drive_gate caps at 1.0 anyway)
     person_wait_m: 1.0           # a person this close near the path (obstacle node, person_zone_m): stop and wait
+    person_hold_s: 2.0           # after a person: keep waiting until none seen for 2 s, and while depth still shows something where
+                                 # they were last seen in the planned path's way (the model flickers; 0 = off, as before 2026-12-09)
+    person_hold_max_s: 60.0      # ... the depth part of that for at most this long
     explore_speed: 0.4           # while no track lines are seen ahead
     narrow_speed: 0.35
     max_lateral_accel: 0.12      # m/s² in curves (1.5 until 2026-12-08: never slowed at 0.4 m/s, took tight turns at full lock and lost the lines; 0.12 = 0.32 m/s at full lock, 0.4 above 1.35 m radius, like the manual lap)

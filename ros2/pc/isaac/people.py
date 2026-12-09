@@ -11,7 +11,10 @@ The sim moves each character along its path every frame; the timeline loops over
 30 fps) so the bound clips keep playing. No navmesh: the splat scene has no meshes, and the paths are straight.
 
 Spec, one per person: "s[:side_m[:speed[:wait]]]"  (s = metres along the courtyard centerline, side_m = how far
-off the centre line each end of the crossing is, speed m/s, wait s at each end, randomised +-50%)."""
+off the centre line each end of the crossing is, speed m/s, wait s at each end, randomised +-50%).
+Or "stand@s[:hold_s[:leave_side_m]]": stands in the middle of the lane at s (idle) until the car has been within
+1.5 m of them for hold_s (default 10), then walks off the track to leave_side_m (default 2.2, + = left) and stays
+there: the person test (stop before them, no backing up or going around, drive on once they are gone)."""
 import math, os
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdSkel
@@ -43,10 +46,16 @@ class People:
                 self.anim[(nm, k)] = q.GetPath()
         self.ppl = []
         for i, spec in enumerate(specs):
-            f = (spec.split(":") + [None] * 4)[:4]
-            s, side = float(f[0]), float(f[1] or 2.2)
-            speed, wait = float(f[2] or 1.0), float(f[3] or 8.0)
-            a_, b_ = self.on_track(s, -side), self.on_track(s, side)
+            stand = spec.startswith("stand@")
+            f = (spec.replace("stand@", "").split(":") + [None] * 4)[:4]
+            if stand:
+                s, hold, leave = float(f[0]), float(f[1] or 10.0), float(f[2] or 2.2)
+                speed, wait, side = 0.8, 1e9, abs(leave)
+                a_, b_ = self.on_track(s, 0.0), self.on_track(s, leave)
+            else:
+                s, side = float(f[0]), float(f[1] or 2.2)
+                speed, wait = float(f[2] or 1.0), float(f[3] or 8.0)
+                a_, b_ = self.on_track(s, -side), self.on_track(s, side)
             xf = UsdGeom.Xform.Define(stage, f"/World/People/P{i}")
             ch = stage.DefinePrim(f"/World/People/P{i}/Char")
             cf = _path(RL_CHARS[i % len(RL_CHARS)] if style == "rl" else BIPED)
@@ -59,7 +68,8 @@ class People:
             xf.ClearXformOpOrder(); ot = xf.AddTranslateOp(); orot = xf.AddRotateZOp()
             sk = next(q for q in Usd.PrimRange(ch) if q.IsA(UsdSkel.Skeleton))
             p = {"a": a_, "b": b_, "speed": speed, "wait": wait, "ot": ot, "or": orot, "pos": a_.copy(), "to": b_,
-                 "state": "idle", "until": self.rng.uniform(0, wait), "clip": None, "s": s,
+                 "state": "idle", "until": 1e18 if stand else self.rng.uniform(0, wait), "clip": None, "s": s,
+                 "stand": stand, "hold": hold if stand else 0.0, "near_since": None, "left": False,
                  "name": names[i % len(names)], "bind": UsdSkel.BindingAPI.Apply(sk),
                  "facing": FACING_DEG["biped"] if style == "biped" else self._facing(UsdSkel.Skeleton(sk))}
             self.ppl.append(p)
@@ -89,10 +99,16 @@ class People:
         p["ot"].Set(Gf.Vec3d(float(pos[0]), float(pos[1]), 0.0))
         p["or"].Set(math.degrees(math.atan2(heading[1], heading[0])) - p["facing"])
 
-    def update(self, t, dt):
-        """t: sim time (s), dt: since the last call. Returns [(x, y, walking)]."""
+    def update(self, t, dt, car_xy=None):
+        """t: sim time (s), dt: since the last call, car_xy: the car (for stand@ people). Returns [(x, y, walking)]."""
         out = []
         for p in self.ppl:
+            if p["stand"] and p["state"] == "idle" and not p["left"] and car_xy is not None:
+                near = float(np.hypot(car_xy[0] - p["pos"][0], car_xy[1] - p["pos"][1])) < 1.5
+                p["near_since"] = (p["near_since"] if p["near_since"] is not None else t) if near else None
+                if p["near_since"] is not None and t - p["near_since"] >= p["hold"]:
+                    p["until"] = t; p["left"] = True
+                    print(f"person at s={p['s']:.1f}: car near for {p['hold']:.0f} s, walking off the track", flush=True)
             if p["state"] == "idle":
                 if t >= p["until"]: p["state"] = "walk"; self._clip(p, "walk")
                 self._place(p, p["pos"], p["to"] - p["pos"])
@@ -101,6 +117,8 @@ class People:
                 step = p["speed"] * dt
                 if L <= step:
                     p["pos"] = p["to"].copy(); p["to"] = p["a"] if p["to"] is p["b"] else p["b"]
+                    if p["stand"]:                         # off the track: stays there
+                        p["wait"] = 1e9
                     p["state"] = "idle"; p["until"] = t + p["wait"] * self.rng.uniform(0.5, 1.5); self._clip(p, "idle")
                 else:
                     p["pos"] = p["pos"] + d / L * step

@@ -109,9 +109,15 @@ class CostmapNode(Node):
                    "y_h_min": P("yellow_h_min", 12), "y_h_max": P("yellow_h_max", 40),
                    "y_s_min": P("yellow_s_min", 60), "y_v_min": P("yellow_v_min", 60),
                    "y_s_above": P("yellow_s_above_floor", 35), "y_local_px": P("yellow_local_px", 25),
+                   "y_obj_margin_px": P("yellow_object_margin_px", 0),
                    "median_px": P("line_median_px", 3),
                    "y_pair_tol_m": P("yellow_pair_tol_m", 0.22), "y_pair_frac": P("yellow_pair_frac", 0.5)}
         self.offtrack_cost = P("offtrack_cost", 70)
+        # the model's obstacle masks into the obstacle layer too (not only the depth points): where each mask meets the
+        # floor (its lowest pixel in each column), on the depth-fitted floor plane. For what depth misses: lower than
+        # the depth guard's height, or thin stereo depth (low light). People stay out: they are waited for, not
+        # steered around. Default off.
+        self.model_obstacles = P("model_obstacles", False)
         # a white line not found (faded, dim at night) but the yellow center dashes are: put the missing edge where
         # it must be, half a track width beside the dashes. Short-lived (virtual_line_keep_s), never where a real
         # line is (within virtual_line_clear_m). See linefind.yellow_edges.
@@ -293,6 +299,17 @@ class CostmapNode(Node):
             oh = G.cells(pw[:, 0], pw[:, 1])
         else:
             oh = np.zeros(0, np.int64)
+        if self.model_obstacles and inst is not None and ids.get("obstacle"):
+            mo = cv2.resize(np.isin(inst, ids["obstacle"]).astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0
+            cols = np.nonzero(mo.any(0))[0]
+            if cols.size:
+                rows = h - 1 - np.argmax(mo[::-1, cols], axis=0)       # lowest mask pixel per column = on the floor
+                q = Pw[rows * w + cols]
+                q = q[np.isfinite(q).all(1) & (np.hypot(P[rows * w + cols, 0], P[rows * w + cols, 1]) < self.lf.get("max_range", 3.0))]
+                if len(q):
+                    mc = G.cells(q[:, 0], q[:, 1])
+                    self.stats["model_obstacle_cells"] = int(len(mc))
+                    oh = np.union1d(oh, mc)
         self.update("obstacles", oh, np.setdiff1d(seen, oh, assume_unique=True))
         if track is not None:
             off = floor & ~r["track_near"] & ~line

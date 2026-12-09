@@ -55,7 +55,7 @@ ap.add_argument("--truth-tf", action="store_true")
 ap.add_argument("--rendermode", default="")
 ap.add_argument("--step-mode", choices=["orchestrator", "play"], default="play")
 ap.add_argument("--subframes", type=int, default=1, help="render subframes per camera frame (path tracing samples)")
-ap.add_argument("--people", nargs="*", default=[], help="animated people crossing the track: s[:side_m[:speed[:wait]]] each (people.py)")
+ap.add_argument("--people", nargs="*", default=[], help="animated people crossing the track: s[:side_m[:speed[:wait]]] each, or stand@s[:hold_s[:leave_side_m]] (people.py)")
 ap.add_argument("--people-style", default="rl", choices=["rl", "biped"])
 ap.add_argument("--synth", type=int, default=0, help="write N synthetic training frames instead of running the car (synth.py)")
 ap.add_argument("--synth-out", default="C:/Users/cngam/isaac_assets/synth")
@@ -321,7 +321,7 @@ if a.people:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import people as people_mod
     people = people_mod.People(stage, a.people, centerline(), style=a.people_style)
-    print(f"people: {len(a.people)} crossing the track at s = {[float(p.split(':')[0]) for p in a.people]}")
+    print(f"people: {len(a.people)} on the track at s = {[float(p.replace('stand@', '').split(':')[0]) for p in a.people]}")
 ppl_pos = []
 
 # ---------------- ROS ----------------
@@ -487,7 +487,7 @@ try:
         tf0 = time.monotonic()
         place_car()
         if people:
-            ppl_pos = people.update(tf0 - t0, tf0 - t_ppl); t_ppl = tf0
+            ppl_pos = people.update(tf0 - t0, tf0 - t_ppl, (car["x"], car["y"])); t_ppl = tf0
         T = [time.perf_counter()]
         if a.step_mode == "orchestrator": rep.orchestrator.step(rt_subframes=a.subframes, pause_timeline=False)
         else: app.update()

@@ -87,6 +87,7 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             standing = (z > 0) & (z < 0.9 * s[off:] - 0.03)
         floor[off:] &= ~standing
     track = track_near = None
+    obj_near = None                                # rows r0: pixels on or next to a model obstacle / person
     if inst is not None:
         im = cv2.resize(inst, (w, h), interpolation=cv2.INTER_NEAREST)
         if ids.get("racetrack"):
@@ -96,7 +97,11 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             track_near = cv2.dilate(tm, np.ones((k, k), np.uint8)).ravel() > 0
         bad = ids.get("obstacle", []) + ids.get("person", [])
         if bad:
-            floor[off:] &= ~np.isin(im[r0:], bad).ravel()
+            om = np.isin(im[r0:], bad)
+            floor[off:] &= ~om.ravel()
+            kp = p.get("y_obj_margin_px", 0)
+            if kp > 0:      # the mask (256x416, scaled) misses the object's thin bottom edge by a few pixels
+                obj_near = cv2.dilate(om.astype(np.uint8), np.ones((2 * kp + 1, 2 * kp + 1), np.uint8)).ravel() > 0
     fl = floor[off:]
     on = fl & track[off:] if track is not None else fl
     bgr = bgr[r0:]
@@ -167,7 +172,7 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     yellow = np.zeros_like(line)
     paired = False
     if p.get("yellow_pair", True):
-        line, yellow, paired = pair_with_yellow(hsv, Pc, fl, line, hc, w, p, standing)
+        line, yellow, paired = pair_with_yellow(hsv, Pc, fl, line, hc, w, p, standing, obj_near)
     full_line = np.zeros(h * w, bool)
     full_line[off:] = line
     full_yellow = np.zeros(h * w, bool)
@@ -275,7 +280,7 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
     return pts + half * nrm, pts - half * nrm
 
 
-def pair_with_yellow(hsv, P, floor, line, h, w, p, standing=None):
+def pair_with_yellow(hsv, P, floor, line, h, w, p, standing=None, obj_near=None):
     """The track = two solid white lines with the yellow dashed center line between them. When yellow dashes are in
     view, a white stroke is a track edge only if dashes run alongside it at about half the track width (other white
     paint in the courtyard - other lanes, curves, markings - has no yellow center at that distance). No yellow in
@@ -302,6 +307,10 @@ def pair_with_yellow(hsv, P, floor, line, h, w, p, standing=None):
         obj = up >= np.maximum(p.get("y_standing_px", 15), 0.2 * onf)
         obj[0] = False
         yel &= ~obj[l0]
+    if obj_near is not None:
+        # paint-colored pixels touching a model obstacle / person are its bottom edge, not a dash (the green chair's
+        # legs and lower slats, Isaac 2026-12-09); a dash under a cone only loses the bit next to the cone
+        yel &= ~obj_near
     if not yel.any():
         return line, yel, False
     # dashes: pieces 6-90 cm long and at most 20 cm wide on the floor (cones and chairs are masked out as objects)
