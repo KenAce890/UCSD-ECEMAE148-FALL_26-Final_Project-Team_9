@@ -348,3 +348,45 @@ Checks 1 + 2 are within the run-to-run spread of the old code on the scene that 
 the across-the-road failure the 2D sim found. Both only act with `virtual_lines: true` (off on the car).
 The 2D sim's night lap stays out of reach for a reason the car doesn't have (glare in its lamp model); the Isaac
 scene, built from the real night frames, is the one to judge the night by.
+
+## Obstacles on the night courtyard lap (Isaac, 2026-12-09)
+
+Scene `sim_scene_mixed_combo.usda` (dataset1 + phone-video track, dim night: `--night-contrast 0.6 --night-noise 5`), 4 cones and the
+two chair splats (green, orange; 0.53 m, colliders 0.68 x 0.59 m), 5 laps per setting.
+
+**Chairs inside the track (my first placements, harder than the real course):**
+
+| setting | orange chair (~1 m after the planter U-turn exit) | laps | end |
+|---|---|---|---|
+| A: car today | centered | 0 | green chair (s 14.2): "backed up 0.01 m" (backup_full_distance false), then waited |
+| E: virtual lines + full back-up | centered | 0 | orange chair (s 36.8): gaps 0.34 / 0.40 m < car + margin 0.38 m: waits, as designed |
+| E | 0.2 m to the inside of the turn | 0 | orange chair: the gap is on the outside; full lock (0.84 m) can't turn back around it |
+| E | 0.2 m to the outside of the turn | 4 | lap 5, green chair (s 14.2): reached from mid-lane, 0.30 m of back-up is too little room to steer round |
+
+**The real course** (user, and the dataset2 bag `20261207_064027` on the T7, 310 frames looked at): chairs are never in the
+middle; they stand on a white line with 30-40 % of the chair inside the track. Cones stand in the lane, mostly halfway between
+the dashes and a line, either side, 4-6 a lap, moved between laps; small flat disc markers too (left out: a few cm high).
+Scene `sim_scene_real_combo.usda`: both chairs 35 % inside the line (over 1 m of lane open beside them), the cones as before.
+
+**Bug found there: the green chair counted as yellow paint.** On this layout E stopped at the green chair on lap 1 although
+the lane beside it was open. The costmap's line layer had a wall 0.1-0.5 m left of the middle beside the chair: the chair's
+lime green (HSV hue ~35) passes the yellow-paint test (hue 12-40), its feet are on the floor, so they passed as dashes, and
+the virtual edge 0.61 m from them closed the open side of the lane. Not only the sim: in the real dataset2 frames the green
+chair's legs pass the same test (18 % of the chair's pixels in frames 12-13, 61-73 % in frames 33 and 70, where its legs stand
+on the floor). Picture: `C:\Users\cngam\isaac_assets\videos\yellow_mask_chair.jpg` (pink = passes as yellow).
+
+Fix (`linefind.pair_with_yellow`): a blob of the paint color that runs on up something standing (depth: above the floor
+plane, the same test that takes it out of the floor) is not paint; blobs with >= 15 standing pixels (or 20 % of their floor
+pixels) are dropped. Dashes are all floor. It acts wherever the yellow is used (pairing the white lines with the dashes, on the
+car too, and the virtual edges). Setting `y_drop_standing` (default on).
+
+| run (E, real layout) | laps | end |
+|---|---|---|
+| before the fix | 0 | lap 1, green chair: the fake edge beside it, "blocked: waiting" |
+| with the fix | 1 (0 reversals, 0 off-track) | lap 2, green chair: stopped 0.4 m short pointing at it, then waited (below) |
+
+2D sim day courtyard lap with the fix: 13/13 (as before).
+
+**Next: the wait after 2 back-ups.** The planner leaves "blocked: waiting for the way to clear" only when the corridor is open
+AND nothing is within slow_m (0.46 m) straight ahead (steer 0). Stopped pointing at a chair beside an open 0.7 m lane, the
+chair reads 0.42 m straight ahead forever.

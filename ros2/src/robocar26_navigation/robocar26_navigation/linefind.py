@@ -70,6 +70,7 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     # whole image
     r0 = max(0, G["r0"] - 16)
     off, hc = r0 * w, h - r0
+    standing = None                                # pixels (rows r0:) on something standing above the floor
     if depth_mm is not None:                       # something standing in front of the floor there: not floor
         z = cv2.resize(depth_mm, (w, h), interpolation=cv2.INTER_NEAREST)[r0:].ravel().astype(np.float32) / 1000.0
         if p.get("floor_height_test", True):
@@ -81,9 +82,10 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             Pm = t + rays[off:] * z[:, None]
             hgt = Pm[:, 2] - (a * Pm[:, 0] + b * Pm[:, 1] + c)
             lim = np.maximum(p.get("floor_obj_h", 0.05), p.get("floor_obj_h_per_m", 0.04) * np.hypot(Pm[:, 0], Pm[:, 1]))
-            floor[off:] &= ~((z > 0) & (hgt > lim))
+            standing = (z > 0) & (hgt > lim)
         else:
-            floor[off:] &= ~((z > 0) & (z < 0.9 * s[off:] - 0.03))
+            standing = (z > 0) & (z < 0.9 * s[off:] - 0.03)
+        floor[off:] &= ~standing
     track = track_near = None
     if inst is not None:
         im = cv2.resize(inst, (w, h), interpolation=cv2.INTER_NEAREST)
@@ -165,7 +167,7 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
     yellow = np.zeros_like(line)
     paired = False
     if p.get("yellow_pair", True):
-        line, yellow, paired = pair_with_yellow(hsv, Pc, fl, line, hc, w, p)
+        line, yellow, paired = pair_with_yellow(hsv, Pc, fl, line, hc, w, p, standing)
     full_line = np.zeros(h * w, bool)
     full_line[off:] = line
     full_yellow = np.zeros(h * w, bool)
@@ -248,7 +250,7 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
     return pts + half * nrm, pts - half * nrm
 
 
-def pair_with_yellow(hsv, P, floor, line, h, w, p):
+def pair_with_yellow(hsv, P, floor, line, h, w, p, standing=None):
     """The track = two solid white lines with the yellow dashed center line between them. When yellow dashes are in
     view, a white stroke is a track edge only if dashes run alongside it at about half the track width (other white
     paint in the courtyard - other lanes, curves, markings - has no yellow center at that distance). No yellow in
@@ -259,8 +261,22 @@ def pair_with_yellow(hsv, P, floor, line, h, w, p):
     # the whole floor is yellowish; a fixed saturation threshold either misses the dashes or takes the floor)
     k = p.get("y_local_px", 25)
     s_top = cv2.morphologyEx(hsv[..., 1], cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))).ravel()
-    yel = floor & (hue >= p.get("y_h_min", 12)) & (hue <= p.get("y_h_max", 40)) & \
+    colr = (hue >= p.get("y_h_min", 12)) & (hue <= p.get("y_h_max", 40)) & \
         (s_top >= p.get("y_s_above", 35)) & (sat >= p.get("y_s_min", 60)) & (val >= p.get("y_v_min", 60))
+    yel = floor & colr
+    if standing is not None and p.get("y_drop_standing", True) and yel.any():
+        # a yellow(-green) object standing on the floor is not paint: the green chair (hue 30-46, dataset2 2026-12-07)
+        # passes the color test, and its feet, on the floor, passed as dashes; the virtual edge 0.61 m from them then
+        # closed the open side of the lane (Isaac 2026-12-09: stuck at the chair on lap 1). Its paint-colored pixels
+        # run on up the object (depth: standing); a dash's are all floor. Blobs of the color with this many standing
+        # pixels (or 20 % of their floor ones) are dropped.
+        n0, lab0 = cv2.connectedComponents(colr.reshape(h, w).astype(np.uint8), connectivity=8)
+        l0 = lab0.ravel()
+        up = np.bincount(l0[colr & standing], minlength=n0)
+        onf = np.bincount(l0[yel], minlength=n0)
+        obj = up >= np.maximum(p.get("y_standing_px", 15), 0.2 * onf)
+        obj[0] = False
+        yel &= ~obj[l0]
     if not yel.any():
         return line, yel, False
     # dashes: pieces 6-90 cm long and at most 20 cm wide on the floor (cones and chairs are masked out as objects)
