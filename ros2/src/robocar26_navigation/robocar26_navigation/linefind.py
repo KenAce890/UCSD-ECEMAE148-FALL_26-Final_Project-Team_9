@@ -176,11 +176,16 @@ def floor_lines(bgr, depth_mm, inst, ids, rays, t, plane, p):
             "yellow": full_yellow}
 
 
-def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_start=1.5, max_turn_deg=60.0):
+def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_start=1.5, max_turn_deg=60.0,
+                 min_elong=2.0, max_axis_deg=45.0):
     """Where the two track edges should be, from the yellow center dashes alone: the dashes are chained into the
     center line (nearest dash first; a gap > max_gap or a kink > max_turn_deg ends the chain), and the edges are
     `half` (half the track width) to its left and right, at right angles to it (so they bend with it in a curve),
-    from the first dash to `extend` past the last. One dash in view: its own long axis gives the direction.
+    from the first dash to `extend` past the last. One dash in view: its own long axis gives the direction, only if
+    it is at least `min_elong` times as long as wide (a dash cut off at the image edge or seen as a blob is about square,
+    its long axis can point across the road: the 2D courtyard sim, 2026-12-09, had virtual lines across the road there).
+    The next dash in the chain must lie along a dash's own long axis (within `max_axis_deg`, for dashes at least
+    `min_elong` long): a yellowish blob beside the center line (lamp light on a white line) is not linked across the road.
     For the faded-line case (courtyard U-turn at night, 2026-12-08: dashes kept in 92% of the real U-turn frames,
     3+ in 84%, out to ~1.8 m; the white lines dim). P: floor point per pixel (base_link), yellow: kept dash pixels.
     Returns ((N, 2) left-edge points, (M, 2) right-edge points) in base_link, or None."""
@@ -196,18 +201,19 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
             continue
         c = q.mean(0)
         ev, evec = np.linalg.eigh(np.cov((q - c).T))
+        el = float(np.sqrt(max(ev[-1], 0.0) / max(ev[0], 1e-12)))
         d = evec[:, -1]
         if d @ c < 0:                                   # pointing away from the car
             d = -d
-        dashes.append((c, d))
+        dashes.append((c, d, el))
     if not dashes:
         return None
     dashes.sort(key=lambda cd: float(np.hypot(*cd[0])))
     if np.hypot(*dashes[0][0]) > max_start:
         return None
     chain = [dashes[0]]
-    for c, d in dashes[1:]:
-        pc, pd = chain[-1]
+    for c, d, e in dashes[1:]:
+        pc, pd, pe = chain[-1]
         g = c - pc
         gl = float(np.hypot(*g))
         if gl > max_gap:
@@ -217,9 +223,13 @@ def yellow_edges(P, yellow, h, w, half, step=0.05, extend=0.4, max_gap=0.7, max_
             cosang = float(prev @ g / max(1e-6, np.hypot(*prev) * gl))
             if cosang < np.cos(np.radians(max_turn_deg)):
                 break
-        chain.append((c, d))
-    C = np.array([c for c, _ in chain])
+        if any(ee >= min_elong and abs(float(dd @ g)) < gl * np.cos(np.radians(max_axis_deg)) for dd, ee in ((pd, pe), (d, e))):
+            break
+        chain.append((c, d, e))
+    C = np.array([c for c, _, _ in chain])
     if len(C) == 1:
+        if chain[0][2] < min_elong:
+            return None
         T = np.array([chain[0][1]])
     else:                                               # tangent at each dash from its neighbors in the chain
         T = np.gradient(C, axis=0)
