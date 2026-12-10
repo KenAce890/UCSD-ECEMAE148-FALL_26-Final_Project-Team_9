@@ -99,7 +99,7 @@ planner:
                                  # (2.5 s + holding the turn was tried 2026-12-08: in the courtyard sim it circled off the track)
     retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
     retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
-    retrace_min_m: 0.0           # reverse at least this far before driving on (0 = as soon as a line is seen)
+    retrace_min_m: 0.97          # reverse at least 2 car lengths (0.483 m) along own path before driving on (user, real car 2026-12-09; 0 = as soon as a line is seen)
     retrace_keep_trail: false    # lines found again: keep the older path, so a retrace right after can back up past this one
     nogo_radius_m: 0.15          # where it drove off with no lines in view: marked blocked (EKF position) ...
     nogo_keep_s: 900.0           # ... for 15 min, so it doesn't take that way again
