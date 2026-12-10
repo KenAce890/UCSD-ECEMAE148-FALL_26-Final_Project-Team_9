@@ -16,6 +16,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#c6cdd3,#1f2327);--ink:light-dark(#0d0f11,#e6eaee);--mute:light-dark(#4a535b,#9aa4ad);--line:light-dark(#aab3bb,#343a40);--red:#e8251a;--field:light-dark(#eef1f3,#0f1214)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 header{padding:20px max(3vw,16px) 14px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
 h1{font:600 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif;margin:0;text-wrap:balance}
@@ -25,7 +26,8 @@ header p{margin:0;color:var(--mute);max-width:68ch;font-size:15px}
 .stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab}
 .stage canvas:active{cursor:grabbing}
 .stage.over::after{content:"";position:absolute;inset:10px;border:2px dashed var(--red);border-radius:6px;pointer-events:none}
-.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#d8dde2;padding:24px;gap:10px}
+.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#d8dde2;padding:24px;gap:10px;pointer-events:none}
+.empty button{pointer-events:auto}
 .empty b{font:600 26px/1.1 "Inter Tight",Inter,sans-serif;color:#fff}
 .empty small{color:#8d979f;font-size:14px;max-width:46ch}
 .lbl{position:absolute;top:10px;font-size:13px;color:#fff;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:4px;pointer-events:none;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
