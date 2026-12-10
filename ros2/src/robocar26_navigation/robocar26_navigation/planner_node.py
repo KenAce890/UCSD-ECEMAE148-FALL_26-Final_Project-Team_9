@@ -71,6 +71,7 @@ class Planner(Node):
         # over the line backing away from a barrier, Nano stadium sim 2026-12-09). false = always backup_steer.
         self.backup_line_check = P("backup_line_check", False)
         self.stuck_s = P("stuck_s", 0.8)
+        self.stuck_backup_m = P("stuck_backup_m", 0.3)   # stuck at a line (no obstacle): back up this far by odometry
         self.backup_full = P("backup_full_distance", False)   # false: stop backing up as soon as the obstacle reads clear
         self.person_wait_m = P("person_wait_m", 1.0)      # a person this close near the path: stop and wait
         # keep waiting after a person was seen until the model has not seen one for this long AND depth shows nothing
@@ -277,7 +278,7 @@ class Planner(Node):
         if self.stopped_since and now - self.stopped_since > self.stuck_s:
             if near["label"] == "person":
                 return self.send(0.0, 0.0, "person in the way: waiting")
-            dist = max(0.1, self.slow_m - near["bumper_m"]) if at_obstacle else 0.3
+            dist = max(0.1, self.slow_m - near["bumper_m"]) if at_obstacle else self.stuck_backup_m
             self.mode = "backup"
             self.backups.append(now)
             self.backup = {"x": x0, "y": y0, "t": now, "dist": dist, "side": self.corr.side or 1}

@@ -87,9 +87,10 @@ planner:
     stop_m: 0.155                # same as the obstacle node: 6 in
     slow_m: 0.46                 # back up until the obstacle is 1.5 ft away
     backup_speed: 0.3            # was 0.25: under the motor's ~0.2-0.3 m/s stall
-    backup_max_s: 4.0
+    backup_max_s: 8.0            # was 4.0: room for stuck_backup_m at the motor's real ~0.16-0.3 m/s in reverse
     backup_steer: 0.25
     stuck_s: 0.8
+    stuck_backup_m: 0.97         # stuck at a line: back up 2 car lengths (2 x 0.483 m) by odometry, then retry (user, real car 2026-12-09; was 0.3 fixed)
     backup_full_distance: true   # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
     backup_line_check: false     # true: back-up steering whose reversing arc keeps the car off the line cells (Isaac test D)
                                  # did at once (the obstacle node's path follows the steering, and backing up flips it):
