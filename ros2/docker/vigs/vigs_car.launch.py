@@ -38,6 +38,8 @@ def generate_launch_description():
         # Where the camera pose comes from (patch_vigs.py 14). VIGS's own tracking drifted even with the car parked.
         DeclareLaunchArgument("pose_source", default_value="ekf",
                               description="ekf (the car's EKF via TF) | ekf_refine (EKF leads, VIGS confirms/corrects) | vigs"),
+        DeclareLaunchArgument("pose_frame", default_value="odom",
+                              description="TF frame VIGS takes the camera pose in: odom (EKF, live) | map (loop-closed, tools/postdrive)"),
         DeclareLaunchArgument("refine_per_m", default_value="0.02",
                               description="ekf_refine: m of correction per m driven since the last alignment"),
         DeclareLaunchArgument("refine_deg_per_m", default_value="0.5", description="ekf_refine: degrees per m driven"),
@@ -63,7 +65,7 @@ def generate_launch_description():
                  "pose_iterations": 12, "update_iterations": ParameterValue(arg("update_iterations"), value_type=int), "eta_pose": 1.e-5, "eta_update": 0.5e-3,
                  "gauss_init_size_px": 3, "nb_pyr_levels": 3, "covisibility_threshold": ParameterValue(arg("covisibility"), value_type=float), "optimizer": "adam",
                  "w_depth": 1.0, "w_dist": 0.1, "pose_estimation_method": arg("pose_method"),
-                 "pose_source": arg("pose_source"), "odom_frame": "odom",
+                 "pose_source": arg("pose_source"), "odom_frame": arg("pose_frame"),
                  "refine_per_m": arg("refine_per_m"), "refine_deg_per_m": arg("refine_deg_per_m"),
                  "refine_keyframes_only": arg("refine_keyframes_only"),
              }]),
