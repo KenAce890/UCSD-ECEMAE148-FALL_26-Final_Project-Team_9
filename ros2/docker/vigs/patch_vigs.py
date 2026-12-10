@@ -9,7 +9,8 @@ Every change fails loudly if the upstream text moved, so a new upstream version 
      reserved at start, so the budget is fixed before the first frame.
    - guards: upstream writes new Gaussians and tile entries without checking the buffer size (overflow ->
      corrupted GPU memory); now extra ones are dropped and counted.
-   - max_keyframes: each keyframe keeps color, depth and normals on the GPU; no new keyframes past this.
+   - max_keyframes: each keyframe keeps color, depth and normals on the GPU; a sliding window of this many
+     (the oldest goes, its Gaussians stay).
 2. Input: depth 16UC1 in millimeters (our camera) is converted to 32FC1 meters (what VIGS uses).
 3. Headless: the OpenCV debug windows only open with viewer:=true (the car has no screen).
 4. Saving the splat (upstream: only by pressing 's' in a window):
@@ -140,8 +141,12 @@ patch("src/GaussianSplattingSlam.cu", """        instanceCounterPtr.download();
 patch("src/GaussianSplattingSlam.cu", """    void GaussianSplattingSlam::addKeyframe()
     {""", """    void GaussianSplattingSlam::addKeyframe()
     {
-        if (keyframes.size() >= maxKeyframes_)
-            return; // robocar26: keyframe budget used (each one holds images on the GPU)""")
+        // robocar26: a sliding window of max_keyframes (each holds color, depth, normals on the GPU): at the budget
+        // the oldest keyframe goes, its Gaussians stay in the map. Was "no keyframe past the budget", which in EKF mode
+        // left prune() running on every frame with nothing added: the 2026-12-09 replay peaked at 41k Gaussians a
+        // third of the way in and ended at 6k, the splat a patch near the start. compute() holds optimizationMutex.
+        while (keyframes.size() >= maxKeyframes_ && !keyframes.empty())
+            keyframes.erase(keyframes.begin());""")
 
 # ---------------------------------------------------------------- 3. headless
 patch("src/GaussianSplattingSlam.cu", """        while (!stopDisplay)
