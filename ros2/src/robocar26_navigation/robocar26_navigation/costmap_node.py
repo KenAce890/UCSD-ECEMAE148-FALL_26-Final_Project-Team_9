@@ -367,7 +367,7 @@ class CostmapNode(Node):
                     yd &= track.reshape(-1)
                 if yd.any():
                     G.layers["dash"].ravel()[G.cells(Pw[yd, 0], Pw[yd, 1])] = time.monotonic()
-        self.car_xy = (float(tw[0]), float(tw[1]))
+        self.car_xy = (float(tw[0]), float(tw[1]), float(np.arctan2(Rw[1, 0], Rw[0, 0])))
         self.update_line_map(P[line], P[floor & ~line], stamp)
         cost = self.publish(stamp)
         if self.view_port and self.viewers > 0 and time.monotonic() - self.view_t > 0.2:   # only while watched
@@ -492,7 +492,11 @@ class CostmapNode(Node):
         i, j = int((self.car_xy[0] - G.ox) / self.res), int((self.car_xy[1] - G.oy) / self.res)
         if not (0 <= i < G.n and 0 <= j < G.n):
             return None
-        _, lab = cv2.connectedComponents((~bar).astype(np.uint8), connectivity=4)
+        # only floor the camera has seen connects (unseen cells let the fill walk round the line ends, behind the car:
+        # the real drift replay marked 3 cells), plus 1 m round the car for the blind zone under the bumper
+        jj, ii = np.ogrid[:G.n, :G.n]
+        near = (ii - i) ** 2 + (jj - j) ** 2 <= (1.0 / self.res) ** 2
+        _, lab = cv2.connectedComponents(((seen | near) & ~bar).astype(np.uint8), connectivity=4)
         seed = lab[j, i]
         if seed == 0:                                  # the car's cell is in a (widened) line: the side most around it
             rr = int(round(0.4 / self.res))
@@ -504,9 +508,10 @@ class CostmapNode(Node):
             seed = int(np.bincount(vals).argmax())
         inside = lab == seed
         dash = (time.monotonic() - L["dash"]) < self.outside_dash_keep_s
-        nd = int((inside & dash).sum())
+        ahead = (ii - i) * np.cos(self.car_xy[2]) + (jj - j) * np.sin(self.car_xy[2]) > 0.3 / self.res
+        nd = int((inside & dash & ahead).sum())       # dashes AHEAD on the car's side: the way on is inside
         if nd < self.outside_min_dash:
-            self.stats["outside"] = f"off: {nd} dash cells on the car's side"
+            self.stats["outside"] = f"off: {nd} dash cells ahead on the car's side"
             return None
         out = seen & ~inside & ~bar
         self.stats["outside"] = int(out.sum())
