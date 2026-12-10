@@ -337,8 +337,10 @@ class Planner(Node):
         if blocked_at is not None:
             room = blocked_at - self.bumper_x
             self.blocked_room = room
-            if near["bumper_m"] < 1.5:
-                # a real obstacle the obstacle node sees: creep on, its 6 in stop (via the gate) ends the approach
+            if near["bumper_m"] < 1.5 and near["bumper_m"] <= room + 0.3:
+                # the block IS the obstacle the obstacle node sees: creep on, its 6 in stop (via the gate) ends the
+                # approach. A line blocking nearer than that obstacle is a line: stop before it (real car 2026-12-09:
+                # a planter 1 m off made it creep at 0.3 m/s with the line 0.1 m ahead, then over it)
                 v = min(v, max(0.15, math.sqrt(2 * self.a_dec * max(0.0, room - 0.1))))
             else:                                   # blocked by lines only: stop before, never creep over a line
                 v = min(v, math.sqrt(2 * self.a_dec * max(0.0, room - 0.15)))
