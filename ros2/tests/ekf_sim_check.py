@@ -2,6 +2,7 @@
 Simulated drive through the real localization nodes (ekf_inputs + EKF with ekf.yaml), no hardware.
 Runs in its own ROS domain, so it can run next to the live car stack.
     ./robocar26.sh python3 /ws/tests/ekf_sim_check.py
+    EKF_INPUTS_PKG=robocar26_ekf_inputs ... (the C++ port of ekf_inputs; default: the Python node)
 
 Fake sensors, made harder than the real ones on purpose:
   camera IMU mounted sideways (its x axis points down) and tilted 4°, gyro bias, gyro + accel noise,
@@ -26,10 +27,13 @@ from rclpy.node import Node  # noqa: E402
 from rclpy.qos import qos_profile_sensor_data  # noqa: E402
 from sensor_msgs.msg import Imu  # noqa: E402
 
+# EKF_INPUTS_PKG=robocar26_ekf_inputs runs the same check on the C++ port
+EKF_INPUTS_PKG = os.environ.get("EKF_INPUTS_PKG", "robocar26_localization")
 ekf_yaml = subprocess.check_output(["ros2", "pkg", "prefix", "robocar26_localization"], text=True).strip() + \
     "/share/robocar26_localization/config/ekf.yaml"
 procs = [subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for cmd in (
-    ["ros2", "run", "robocar26_localization", "ekf_inputs", "--ros-args", "--params-file", ekf_yaml],
+    ["ros2", "run", EKF_INPUTS_PKG, "ekf_inputs", "--ros-args", "--params-file", ekf_yaml,
+     "-p", "calib_samples:=100"],  # the car parks 5 s (2000 samples); this drive stands 3 s
     ["ros2", "run", "robot_localization", "ekf_node", "--ros-args", "--params-file", ekf_yaml, "-r", "__node:=ekf_filter_node"],
 )]
 

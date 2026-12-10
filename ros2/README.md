@@ -98,6 +98,10 @@ OAK IMU /oak/imu/data┘             ─ /imu/yaw  ──┴─ EKF ─ /odometr
 - **ekf_inputs** gives each input an honest uncertainty. It finds "up" from gravity while the car stands
   still, so the camera can be mounted at any angle, and re-measures the gyro's drift whenever the car stops
   (keep the car still ~1 s after starting).
+  It exists twice, with the same topics, parameters and math: the C++ port `robocar26_ekf_inputs` (the default:
+  `ekf_inputs:=auto` uses it whenever it is built) and the Python original (`ekf_inputs:=py`). The C++ one uses
+  about a third of the CPU (~2.3 % vs ~7 % of the Nano; it handles ~400 IMU messages/s). Change both together;
+  `tests/ekf_inputs_compare.sh BAG` runs them side by side on a recording and checks they agree.
 - **EKF** (`robot_localization`, `two_d_mode`): fuses forward speed + sideways speed = 0 from the wheels with
   the gyro's turn rate. It owns TF `odom -> base_link` (`vesc_to_odom` no longer publishes it).
 - The VESC's own IMU reads all zeros (none on this VESC, or switched off), so the camera's IMU is used.

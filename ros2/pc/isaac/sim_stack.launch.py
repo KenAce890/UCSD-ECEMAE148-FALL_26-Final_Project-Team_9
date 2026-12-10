@@ -13,6 +13,7 @@ from launch.actions import DeclareLaunchArgument, ExecuteProcess
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from robocar26_localization.ekf_select import ekf_inputs_actions
 
 def generate_launch_description():
     car = os.path.join(share("robocar26_bringup"), "config", "car.yaml")
@@ -30,8 +31,7 @@ def generate_launch_description():
              remappings=[("ackermann_cmd", "ackermann_cmd_mux")], output="screen"),
         Node(package="robocar26_bringup", executable="drive_gate", name="drive_gate", parameters=[car, {"require_speed_limit": True}],
              output="screen"),
-        Node(package="robocar26_localization", executable="ekf_inputs", name="ekf_inputs", parameters=[ekf], output="screen",
-             additional_env=one),
+        *ekf_inputs_actions(ekf),        # ekf_inputs:=auto|cpp|py (auto: the C++ port if built)
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", parameters=[ekf], output="screen"),
         Node(package="robocar26_perception", executable="obstacle_node", name="obstacle_node", parameters=[per, {"view_port": 0}],
              output="screen", additional_env=one),
