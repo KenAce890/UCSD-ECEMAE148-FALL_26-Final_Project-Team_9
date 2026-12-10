@@ -40,6 +40,10 @@ costmap_node:
     yellow_object_margin_px: 0   # >0: yellow pixels within this many px (at 320 wide) of a model obstacle/person mask are not a dash (Isaac: the green chair's legs, 6)
     model_obstacles: false       # also mark the bottom of each model obstacle mask (on the floor, by depth) as an obstacle
     offtrack_cost: 70            # 99 (Isaac E6) made the real courtyard corridor close and reopen: stop-start + zigzag (2026-12-09); 70 = drivable, less preferred
+    outside_lethal: false        # floor beyond a real white line (from the car's side) = wall, whatever the model says
+    outside_gap_m: 0.15          #   line gaps up to 2x this are closed for that test
+    outside_dash_keep_s: 10.0    #   only while yellow dashes seen this recently are on the car's side
+    outside_min_dash_cells: 3
     # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
     # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
     virtual_lines: true          # Isaac 2026-12-08 night U-turn: 0 laps without it, 5/5 in every run with it

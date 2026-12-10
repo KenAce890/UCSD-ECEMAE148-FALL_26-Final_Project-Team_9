@@ -115,6 +115,15 @@ class CostmapNode(Node):
                    "median_px": P("line_median_px", 3),
                    "y_pair_tol_m": P("yellow_pair_tol_m", 0.22), "y_pair_frac": P("yellow_pair_frac", 0.5)}
         self.offtrack_cost = P("offtrack_cost", 70)
+        # outside the track = lethal, by geometry not the model: floor the car cannot reach without crossing a real
+        # white line (gaps up to 2 x outside_gap_m closed). Only while the car's side holds recent yellow dashes, so a
+        # car already off the track is never walled in out there. (Real car 2026-12-09: the model called the smooth
+        # gray sidewalk track, the offtrack layer opened, the car crossed the white line at the building curve.)
+        self.outside_on = P("outside_lethal", False)
+        self.outside_gap_m = P("outside_gap_m", 0.15)
+        self.outside_dash_keep_s = P("outside_dash_keep_s", 10.0)
+        self.outside_min_dash = P("outside_min_dash_cells", 3)
+        self.car_xy = None
         # the model's obstacle masks into the obstacle layer too (not only the depth points): where each mask meets the
         # floor (its lowest pixel in each column), on the depth-fitted floor plane. For what depth misses: lower than
         # the depth guard's height, or thin stereo depth (low light). People stay out: they are waited for, not
@@ -155,7 +164,7 @@ class CostmapNode(Node):
         self.lf["bumper_x"] = self.bumper_x
         self.inscribed = g["width"] / 2 + self.margin
         self.grid = Grid(self.size_m, self.res)
-        for k in ("walls", "obstacles", "offtrack", "seen", "virtual"):
+        for k in ("walls", "obstacles", "offtrack", "seen", "virtual", "dash"):
             self.grid.add(k)
         gn = int(self.global_size / self.res)
         self.lines_map = np.zeros((gn, gn), np.float32)      # map frame, centered on the map origin
@@ -350,6 +359,15 @@ class CostmapNode(Node):
                 vc = vc[~near_real[vc]]
                 G.layers["virtual"].ravel()[vc] = time.monotonic()      # last time seen as an edge
                 self.stats["virtual"] = int(len(vc))
+        if self.outside_on:
+            yd = r.get("yellow")
+            if yd is not None:
+                yd = yd.reshape(-1) & floor
+                if track is not None and track.mean() > 0.05:
+                    yd &= track.reshape(-1)
+                if yd.any():
+                    G.layers["dash"].ravel()[G.cells(Pw[yd, 0], Pw[yd, 1])] = time.monotonic()
+        self.car_xy = (float(tw[0]), float(tw[1]))
         self.update_line_map(P[line], P[floor & ~line], stamp)
         cost = self.publish(stamp)
         if self.view_port and self.viewers > 0 and time.monotonic() - self.view_t > 0.2:   # only while watched
@@ -431,6 +449,7 @@ class CostmapNode(Node):
     def publish(self, stamp):
         L = self.grid.layers
         walls = L["walls"] > self.thr["walls"]
+        real = walls.copy()
         if self.virtual_on:
             virt = (time.monotonic() - L["virtual"]) < self.virtual_keep_s
             if virt.any():
@@ -440,6 +459,10 @@ class CostmapNode(Node):
         prior = self.prior_walls(stamp)
         if prior is not None:
             walls |= prior & (L["walls"] > -1.0)        # saved lines, unless seen clearly free now
+            real |= prior & (L["walls"] > -1.0)
+        outside = self.outside_mask(real, L["seen"] > 0) if self.outside_on else None
+        if outside is not None:
+            walls = walls | outside                    # a wall to the planner too, never an "obstacle"
         obs = L["obstacles"] > self.thr["obstacles"]
         if self.obs_extra_px > 0 and obs.any():       # obstacles only: pass cones wider without narrowing the lane
             k = 2 * self.obs_extra_px + 1
@@ -458,6 +481,36 @@ class CostmapNode(Node):
         wl = np.where(walls, 100, np.where(known, 0, -1)).astype(np.int16)
         self.pub_walls.publish(self.grid_msg(wl, stamp))
         return cost
+
+    def outside_mask(self, real, seen):
+        """seen floor cells the car cannot reach without crossing a real line, or None (rule off this frame)."""
+        G, L = self.grid, self.grid.layers
+        if self.car_xy is None or G.ox is None:
+            return None
+        k = 2 * max(1, int(round(self.outside_gap_m / self.res))) + 1
+        bar = cv2.dilate(real.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        i, j = int((self.car_xy[0] - G.ox) / self.res), int((self.car_xy[1] - G.oy) / self.res)
+        if not (0 <= i < G.n and 0 <= j < G.n):
+            return None
+        _, lab = cv2.connectedComponents((~bar).astype(np.uint8), connectivity=4)
+        seed = lab[j, i]
+        if seed == 0:                                  # the car's cell is in a (widened) line: the side most around it
+            rr = int(round(0.4 / self.res))
+            win = lab[max(0, j - rr):j + rr + 1, max(0, i - rr):i + rr + 1]
+            vals = win[win > 0]
+            if vals.size == 0:
+                self.stats["outside"] = "car on a line"
+                return None
+            seed = int(np.bincount(vals).argmax())
+        inside = lab == seed
+        dash = (time.monotonic() - L["dash"]) < self.outside_dash_keep_s
+        nd = int((inside & dash).sum())
+        if nd < self.outside_min_dash:
+            self.stats["outside"] = f"off: {nd} dash cells on the car's side"
+            return None
+        out = seen & ~inside & ~bar
+        self.stats["outside"] = int(out.sum())
+        return out
 
     def update_view(self, small, line, track, cost, tw, Rw):
         h, w = small.shape[:2]
@@ -539,6 +592,7 @@ class CostmapNode(Node):
             "offtrack_cells": int((L["offtrack"] > self.thr["offtrack"]).sum()),
             "line_map_cells": int((self.lines_map > self.thr["walls"]).sum()), "prior": self.prior is not None,
             "virtual_cells": int(self.stats.get("virtual", 0)),
+            "outside": self.stats.get("outside", "rule off"),
             "dashes_kept_n": len(self.stats.get("dashes_kept", [])), "dashes_rejected_n": len(self.stats.get("dashes_rejected", [])),
             "single_dash_rejected": self.stats.pop("single_dash_rejected", 0),
             "dashes_kept": self.stats.pop("dashes_kept", [])[:20], "dashes_rejected": self.stats.pop("dashes_rejected", [])[:20]})))
