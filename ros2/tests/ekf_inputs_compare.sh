@@ -52,11 +52,13 @@ ok = True
 for name in T:
     py, cp = d.get(name, {}).get("py", {}), d.get(name, {}).get("cpp", {})
     common = sorted(set(py) & set(cp))
+    if not py and not cp:
+        print(f"{name}: no messages from either (the bag lacks this input): not checked"); continue
     if not common:
         print(f"{name}: Python {len(py)}, C++ {len(cp)} messages, none at the same stamp"); ok = False; continue
     diff = np.array([np.abs(py[s] - cp[s]) for s in common])
-    same = np.mean((diff == 0).all(1)) * 100
-    print(f"{name}: Python {len(py)}, C++ {len(cp)}, same stamp {len(common)}, identical {same:.1f} %, max diff {diff.max():.3g}")
+    same = np.mean((diff <= 1e-9).all(1)) * 100   # C++ and numpy round the last bit differently (~1e-17)
+    print(f"{name}: Python {len(py)}, C++ {len(cp)}, same stamp {len(common)}, equal within 1e-9: {same:.1f} %, max diff {diff.max():.3g}")
     if name == "imu/yaw":
         a = np.array([py[s][0] for s in common]); b = np.array([cp[s][0] for s in common])
         print(f"   heading between the two over the run: {np.sum(a - b) / 50 * 57.3:.2f} deg")
