@@ -1,0 +1,40 @@
+# Camera node and obstacle node settings. Distances are from the front bumper.
+oak:
+  ros__parameters:
+    ir_dots: 0.5                 # IR dot projector 0..1: stereo texture on a plain floor
+    # IMU axes -> color camera (optical) frame, row-major 3x3; measured by tests/imu_axes.py (this OAK has no IMU
+    # calibration stored). All zeros = not measured yet. Needed by VIGS-Fusion (camera + IMU fusion).
+    imu_to_camera: [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0]
+    max_exposure_us: 4000        # auto-exposure cap: sharp frames while moving (DonkeyCar used the same)
+    blob: /data/models/robocar26_yolo11n_seg_256x416.blob    # = ~/t7/models on the Jetson
+    nn: true
+    conf_near: 0.25              # confidence for objects low in the frame (close)
+    conf_far: 0.45
+    near_row: 0.62
+
+obstacle_node:
+  ros__parameters:
+    slow_m: 0.46                 # obstacles: slow from 1.5 ft
+    stop_m: 0.155                # stop at 6 in
+    person_slow_m: 0.61          # people: slow from 2 ft
+    person_stop_m: 0.305         # stop at 1 ft
+    person_zone_m: 0.9           # people count this far to either side of the car's middle, not only straight ahead
+    person_hold_s: 1.5           # remember a person this long when the model misses them for a few frames
+    lookahead_m: 1.5
+    path_margin_m: 0.05          # path = car width + this on each side, bent by the current steering
+    decel: 1.0                   # m/s² braking the car surely has (speed limit = what stops in the room left)
+    creep_speed: 0.15            # m/s just before the stop distance
+    slow_speed: 0.4              # m/s at the slow distance
+    min_moving_speed: 0.3        # m/s: = drive_gate / planner min_speed (motor stalls below); a limit under it means this
+                                 # speed while the car still stops in time from it, else 0 (creep 0.15 was rounded up to
+                                 # 0.3 and the car overran the stop distance by 6-13 cm, sim 2026-12-08)
+    min_obstacle_height_m: 0.08  # depth guard: points this high above the fitted floor count (0.04 tripped on uneven outdoor paving, 2026-12-07)
+    max_obstacle_height_m: 0.60
+    obstacle_height_per_m: 0.04  # far points must stand higher: max(0.08, 0.04/m x distance); body roll in corners
+    guard_min_points: 20         # was 12: paving bumps gave 3-12 points
+    guard_min_depth_m: 0.30      # depth guard ignores depth closer than this to the camera (~0.17 m past the bumper): stereo noise there, worst in low light
+    nn_timeout: 0.5
+    latency_s: 0.12              # distances count minus speed x (depth frame age + this: gate + motor reacting)
+    view_port: 8890              # live view for obstacle_viewer.py (0 = off)
+    view_hz: 10.0                # (both live views are only drawn while someone watches them)
+    max_rate_hz: 15.0            # depth frames turned into points per second (camera: 30); 30 took ~15 % of the Nano

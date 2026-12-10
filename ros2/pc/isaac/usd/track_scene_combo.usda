@@ -1,0 +1,74 @@
+#usda 1.0
+(
+    customLayerData = {
+        string comment = "Robocar courtyard track (dataset1 2026-12-07 + phone walk-through IMG_5932 tone-matched to the OAK, 2026-12-08; floaters in the swept car volume removed, scripts/filter_swept.py). Meters, +Z up, floor at z=0."
+    }
+    defaultPrim = "World"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def "Track" (
+        prepend references = @track_combo_splat_swept.usdc@</TrackSplat>
+    )
+    {
+    }
+
+    def PhysicsScene "PhysicsScene"
+    {
+        vector3f physics:gravityDirection = (0, 0, -1)
+        float physics:gravityMagnitude = 9.81
+    }
+
+    def Cube "FloorCollider" (
+        prepend apiSchemas = ["PhysicsCollisionAPI"]
+    )
+    {
+        double size = 1
+        token visibility = "invisible"
+        float3 xformOp:scale = (80, 80, 0.1)
+        double3 xformOp:translate = (0, 0, -0.05)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def DomeLight "DomeLight"
+    {
+        float inputs:intensity = 1000
+    }
+
+    def Xform "Cameras"
+    {
+        def Camera "frame_00100"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 10
+            float horizontalAperture = 26.871674
+            float verticalAperture = 16.794796
+            matrix4d xformOp:transform = ( (0.006774421492895553, -0.9997583201188897, -0.02091431487024091, 0), (0.02000081026034314, -0.020775143496757003, 0.9995840940119137, 0), (-0.9997770125394793, -0.007189907213875592, 0.01985523688827489, 0), (-2.739146901360249, -0.28234861000496, 0.22942291868810694, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "frame_01200"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 10
+            float horizontalAperture = 26.871674
+            float verticalAperture = 16.794796
+            matrix4d xformOp:transform = ( (0.8085539569654994, -0.5882728424295396, 0.013249963596317615, 0), (0.03779954872763487, 0.07439867755684922, 0.996511932138185, 0), (-0.5872066866031251, -0.8052328232490663, 0.08239179310415035, 0), (-5.9336173246682895, -1.334501101793184, 0.21956361849316552, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "frame_02000"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 10
+            float horizontalAperture = 26.871674
+            float verticalAperture = 16.794796
+            matrix4d xformOp:transform = ( (-0.5716113202444134, 0.8204287257582026, -0.012538122635017133, 0), (-0.03957374448727802, -0.012302651922034006, 0.9991409127360067, 0), (0.8195696537303552, 0.5716164367007454, 0.03949977187083952, 0), (-4.790100351577422, 1.1878454107885508, 0.24044531987161444, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+}
+

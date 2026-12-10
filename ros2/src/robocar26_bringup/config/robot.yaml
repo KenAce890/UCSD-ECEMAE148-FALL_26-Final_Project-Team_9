@@ -1,0 +1,14 @@
+# Car geometry, the one place for it. base_link = middle of the rear axle, on the floor; x forward, y left, z up.
+# MEASURE the values marked CALIBRATE with a tape (README "Calibrate" step 6); then ./robocar26.sh build.
+car:
+  length: 0.483            # 19 in
+  width: 0.279             # 11 in
+  wheelbase: 0.26          # measured 2026-12-07 (also vesc_to_odom_node.wheelbase in car.yaml)
+  rear_axle_to_front_bumper: 0.419  # 16.5 in, measured 2026-12-07
+camera:                    # the OAK-D Pro W's center (between the lenses), from base_link
+  x: 0.292                 # rear_axle_to_front_bumper - 0.127 (lens is 5 in behind the bumper), measured 2026-12-07
+  y: 0.0
+  z: 0.237                 # lens height above the floor: measured by the floor fit (system_check), 2026-12-06
+  roll: 0.0
+  pitch: 0.044             # radians, + = tilted down: 2.5° measured by the floor fit (IMU agrees: 1.6-2.3°), 2026-12-06
+  yaw: 0.0

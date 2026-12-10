@@ -1,0 +1,103 @@
+# Feature 6 (costmap) and feature 7 (planner) settings.
+costmap_node:
+  ros__parameters:
+    size_m: 8.0                  # rolling window around the car
+    resolution: 0.05
+    rate: 10.0                   # camera frames used per second (max)
+    max_range_m: 3.0             # floor farther than this from the bumper isn't mapped
+    margin_m: 0.10               # car center keeps half the car width + this from walls / obstacles (0.05 clipped
+                                 # a cone in the courtyard sim: the 48 cm car's corners swing wider when it swerves)
+    cost_decay_m: 0.25
+    line_v_min: 120              # white line: brightness (HSV V) at least this ...
+    line_v_above_track: 50       # ... and this much brighter than the floor around it (line_local_px window):
+    line_local_px: 31            #     works under uneven light (lamp pools at night); 0 = vs the whole track instead
+    line_v_min_dark: 70          # dark floor: the bar is floor brightness + line_v_dark_above_floor, down to this (night
+    line_v_dark_above_floor: 35  #   lines V 88-105 on a 23-66 floor failed 120: no lines before most night reversals,
+    line_v_above_track_dark: 40  #   2026-12-08); contrast 20 + floor/2, down to this. Floor V >= 85 (dawn, day): as above
+    line_s_max: 50               # ... and not colorful (HSV S at most this)
+    line_min_length_px: 20       # ... and part of a stroke at least this long in the 320 px image
+    line_min_length_m: 0.3       # ... and on the floor (solid lines; grain near the bumper is short)
+    line_max_width_m: 0.16       # ... and not wider than this on the floor (courtyard paint ~10 cm, wider-looking up close;
+                                 #     lamp glare is a wide blob)
+    line_white_balance: true     # color-correct on the gray track first (warm/cold lamps tint white lines)
+    track_mask_dilate_px: 10     # lines are looked for near the model's racetrack mask (320 px wide image), when no
+                                 # yellow center line is in view (with it, the yellow decides; see below)
+    line_median_px: 3            # smooth brightness first (concrete grain glued lines to the floor around them)
+    # The track = 2 solid white lines with the yellow dashed center line between them. With yellow dashes in view, a
+    # white line is a track edge only if it is within half a track width (+ tolerance) of the dashes and doesn't run
+    # over them; other paint (other lanes, markings, reflections) is dropped. No yellow in view: as before.
+    line_yellow_pair: true
+    track_width_m: 1.13          # edge-to-edge; the edges are ~half this from the dashes
+    yellow_pair_tol_m: 0.22      # + this (and 8 cm for the paint's width)
+    yellow_pair_frac: 0.5        # this share of the line (where dashes are beside it) must be close enough
+    yellow_h_min: 12             # yellow paint: HSV hue 12-40 (OpenCV 0-180) ...
+    yellow_h_max: 40
+    yellow_s_min: 60             # ... saturation and brightness at least this ...
+    yellow_v_min: 60
+    yellow_s_above_floor: 35     # ... and this much more saturated than the floor around it (warm night lamps make
+    yellow_local_px: 25          #     the whole floor yellowish), within this window
+    yellow_object_margin_px: 0   # >0: yellow pixels within this many px (at 320 wide) of a model obstacle/person mask are not a dash (Isaac: the green chair's legs, 6)
+    model_obstacles: false       # also mark the bottom of each model obstacle mask (on the floor, by depth) as an obstacle
+    offtrack_cost: 99            # the model's not-track mask is a hard edge (70 = drivable). Isaac E6 2026-12-09: 5/5 laps with obstacles
+    # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
+    # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
+    virtual_lines: true          # Isaac 2026-12-08 night U-turn: 0 laps without it, 5/5 in every run with it
+    virtual_line_offset_m: 0.61  # dash center to line center: 0.61 m on the real night frames (1.13 above = inner paint edges)
+    virtual_line_extend_m: 0.4   # past the last dash in view
+    virtual_line_keep_s: 1.5
+    virtual_line_clear_m: 0.2    # no virtual line within this of a real one
+    virtual_dash_max_len_m: 0.6  # a yellow-ish blob longer or wider than this is not a dash (an orange-brown border
+    virtual_dash_max_w_m: 0.25   #   of ground beside the track made a virtual line mid-track: Nano stadium sim 2026-12-09)
+    virtual_dash_near_line_m: 0.25  # ... and so is a sliver of it right along a white line (real dashes: ~0.56 m from either)
+    virtual_dash_on_track: true  # dashes only from yellow on the model's track mask (when the model sees track)
+    virtual_dash_min_len_m: 0.05    # yellow specks shorter than this are not dashes
+    virtual_dash_min_single_m: 0.08 # one dash alone sets the direction only if this long. Isaac night (2026-12-09): 0.15 dropped a third of the frames (far dashes ~0.10 m), U-turn worst 62 cm off; 0.08: 7 cm, obstacles 5/5. Nano stadium: 0.08 13/13 twice, 0 8/13 (carpet slivers)
+    image_width: 320
+    line_map: /data/maps/lines.npz   # lines in the SLAM map frame, saved while driving
+    prior_map: false             # true: start with the saved lines as walls
+    save_every_s: 15.0
+    view_port: 8891              # live view in a browser: http://<car>:8891 (0 = off)
+
+planner:
+  ros__parameters:
+    enabled: false               # on while /autonomy/enable true keeps coming (gamepad: hold RB)
+    enable_hold_s: 0.5           # hold-to-drive: off this long after the last enable (RB let go) -> stop (0.2 until 2026-12-08: Bluetooth radio gaps stopped the car)
+    min_speed: 0.3               # m/s: the motor stalls at 0.2; slower moving commands round to 0.3 (or to 0)
+    max_speed: 0.8               # m/s (drive_gate caps at 1.0 anyway)
+    person_wait_m: 1.0           # a person this close near the path (obstacle node, person_zone_m): stop and wait
+    person_hold_s: 2.0           # after a person: keep waiting until none seen for 2 s, and while depth still shows something where
+                                 # they were last seen in the planned path's way (the model flickers; 0 = off, as before 2026-12-09)
+    person_hold_max_s: 60.0      # ... the depth part of that for at most this long
+    explore_speed: 0.4           # while no track lines are seen ahead
+    narrow_speed: 0.35
+    max_lateral_accel: 0.12      # m/s² in curves (1.5 until 2026-12-08: never slowed at 0.4 m/s, took tight turns at full lock and lost the lines; 0.12 = 0.32 m/s at full lock, 0.4 above 1.35 m radius, like the manual lap)
+    decel: 1.0
+    horizon_steps: 25            # MPC: 25 steps of 0.1 m = 2.5 m ahead
+    step_m: 0.1
+    scan_half_width_m: 1.2
+    track_width_m: 1.13          # measured: 2.33 car lengths (0.483 m); still learned from the lines
+    one_line_bound_m: -1.0       # OFF: 0.19 alone failed the Nano stadium sim 7/13 (2026-12-09, blocked corridor, over a line); Isaac: 0.19 helped.
+                                 # one line found: the corridor ends this far inside where the other must be (track width away); none in a row: the last row's edges. -1 = off. Sim (Isaac 2026-12-09): 0.19 kept the car off the floor outside the track beside a chair on the line, 2 -> 3 laps
+    center_lookahead_m: 0.6
+    keep_from_edge_m: 0.08
+    steer_rate: 2.5              # rad/s servo speed (MPC steering-change limit)
+    rate: 20.0
+    stop_m: 0.155                # same as the obstacle node: 6 in
+    slow_m: 0.46                 # back up until the obstacle is 1.5 ft away
+    backup_speed: 0.3            # was 0.25: under the motor's ~0.2-0.3 m/s stall
+    backup_max_s: 4.0
+    backup_steer: 0.25
+    stuck_s: 0.8
+    backup_full_distance: true   # true: back up the whole distance (sim: fixes it). false (the car today) = stop as soon as the obstacle reads clear, which it
+    backup_line_check: false     # true: back-up steering whose reversing arc keeps the car off the line cells (Isaac test D)
+                                 # did at once (the obstacle node's path follows the steering, and backing up flips it):
+                                 # "backed up 0.00 m" on the car (2026-12-08 runs 050230, 054103) and in the sim
+    costmap_timeout: 0.8          # s; 0.6 stopped the car ~1x a minute under load (costmap ~0.2 s old, peaks 0.5)
+    lines_lost_stop_s: 1.5       # (3.0 tried 2026-12-08: no fewer reversals, only longer blind driving) no track line seen ahead this long -> reverse along own path until seen again
+                                 # (2.5 s + holding the turn was tried 2026-12-08: in the courtyard sim it circled off the track)
+    retrace_speed: 0.3           # m/s, reversing blind (no rear camera): slow, only over its own recent path
+    retrace_max_m: 2.5           # per try; 3 tries in 30 s or nothing found -> stop and wait
+    retrace_min_m: 0.0           # reverse at least this far before driving on (0 = as soon as a line is seen)
+    retrace_keep_trail: false    # lines found again: keep the older path, so a retrace right after can back up past this one
+    nogo_radius_m: 0.15          # where it drove off with no lines in view: marked blocked (EKF position) ...
+    nogo_keep_s: 900.0           # ... for 15 min, so it doesn't take that way again

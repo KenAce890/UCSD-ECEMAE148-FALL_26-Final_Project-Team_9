@@ -1,0 +1,62 @@
+# robocar26 driving base. Values marked CALIBRATE are first guesses: see ros2/README.md "Calibrate".
+# Car: 11 x 19 in, VESC on USB (same one DonkeyCar used).
+
+vesc_driver_node:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-STMicroelectronics_ChibiOS_RT_Virtual_COM_Port_304-if00
+    servo_min: 0.10            # DonkeyCar range: 0.5 ± 0.4 (STEERING_SCALE 0.5 x JOYSTICK 0.8)
+    servo_max: 0.90
+    speed_min: -8000.0         # ERPM hard limit in the driver (about ±1.7 m/s at the guessed gain)
+    speed_max: 8000.0
+    brake_min: -20000.0
+    brake_max: 200000.0
+    current_min: 0.0
+    current_max: 100.0
+    duty_cycle_min: 0.0
+    duty_cycle_max: 0.0
+    position_min: 0.0
+    position_max: 0.0
+
+# speed (m/s) -> motor ERPM, and steering angle (rad, + = left) -> servo (0..1)
+ackermann_to_vesc_node:
+  ros__parameters:
+    speed_to_erpm_gain: 4480.0          # measured 2026-12-07: 13 runs over 4 car lengths (1.93 m), mean 865 counts, ±2%
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: -1.29     # full-lock circles 2026-12-07: rear radius 0.84 m left / 0.79 m right -> 17.2 / 18.2 deg at wheelbase 0.26; negative = left lowers the servo
+    steering_angle_to_servo_offset: 0.494   # trim 2026-12-07: 0.5 drifted right ~0.07 m per 3 m (lower = more left)
+
+# wheel odometry from the VESC (must use the SAME four numbers as above)
+vesc_to_odom_node:
+  ros__parameters:
+    odom_frame: odom
+    base_frame: base_link
+    speed_to_erpm_gain: 4480.0
+    speed_to_erpm_offset: 0.0
+    use_servo_cmd_to_calc_angular_velocity: true
+    steering_angle_to_servo_gain: -1.29
+    steering_angle_to_servo_offset: 0.494
+    wheelbase: 0.26                     # measured 2026-12-07: tire gap ~16 cm + wheel diameter ~10 cm
+    publish_tf: false                   # the EKF (robocar26_localization) publishes odom -> base_link
+
+# who may drive: the higher priority wins while it keeps sending
+ackermann_mux:
+  ros__parameters:
+    topics:
+      teleop:
+        topic: drive_teleop             # gamepad, only while LB is held
+        timeout: 0.2
+        priority: 100
+      auto:
+        topic: drive_auto               # autopilot / MPC
+        timeout: 0.2
+        priority: 50
+
+drive_gate:
+  ros__parameters:
+    max_speed: 0.4       # m/s forward, hard cap (0.3 first AUTO runs 2026-12-08: motor ran ~0.16 m/s at 17-44 A, stalling in turns; 0.4 since; while testing: at 0.2 = ~900 ERPM the sensorless motor stalls on the floor; was 1.0)
+    max_reverse: 0.4     # m/s backward (0.4 while testing; was 0.5)
+    max_steer: 0.300     # rad (17.2 deg) = measured full left lock (right reaches 18.2); curvature 1/0.84 m
+    cmd_timeout: 0.25    # s without commands -> stop
+    min_speed: 0.3       # m/s: obstacle slow-downs stop at this (the motor stalls at 0.2); a limit of 0 still stops
+    limit_timeout: 0.5
+    rate: 50.0

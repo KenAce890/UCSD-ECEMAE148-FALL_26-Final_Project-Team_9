@@ -1,0 +1,62 @@
+# Logitech F710 in X mode (switch on the back at X). The joy node (SDL) numbers it like an Xbox pad:
+#   axes:    0 left stick X, 1 left stick Y, 2 LT, 3 right stick X, 4 right stick Y, 5 RT, 6/7 d-pad   (left/up = +)
+#   buttons: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 BACK, 7 START, 8 LOGITECH, 9 left stick, 10 right stick
+#   (checked on the car: LT/RT read 1.0 at rest on axes 2 and 5)
+# Check with: ./robocar26.sh ros2 topic echo /joy
+joy:
+  ros__parameters:
+    device_id: 0
+    deadzone: 0.05
+    autorepeat_rate: 20.0
+    coalesce_interval: 0.01
+
+joy_teleop:
+  ros__parameters:
+    drive:                                  # hold LB: right stick up/down = speed, left stick left/right = steering
+      type: topic
+      interface_type: ackermann_msgs/msg/AckermannDriveStamped
+      topic_name: drive_teleop
+      # hold-to-drive: sends only while LB is held. It must not send otherwise: it has priority over the planner
+      # (mux), so a gamepad always sending "speed 0" would keep the planner from ever moving the car
+      deadman_buttons: [4]
+      axis_mappings:
+        drive-speed:
+          axis: 4                           # right stick Y
+          scale: 0.4                        # m/s at full stick = the drive gate's cap (was 1.0)
+          offset: 0.0
+        drive-steering_angle:
+          axis: 0                           # left stick X
+          scale: 0.300                      # rad at full stick (+ = left) = measured full lock
+          offset: 0.0
+    stop:                                   # B = e-stop (stays stopped)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [1]
+      message_value:
+        data:
+          value: true
+    resume:                                 # START = release the e-stop
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [7]
+      message_value:
+        data:
+          value: false
+    autonomy_hold:                          # hold RB = the planner drives; let go -> it stops (planner enable_hold_s)
+      type: topic                           # an axis mapping, so it is sent with every /joy (20/s) while held
+      interface_type: std_msgs/msg/Bool     # (a message_value would be sent only once, on the press)
+      topic_name: autonomy/enable
+      deadman_buttons: [5]
+      axis_mappings:
+        data:
+          value: true
+    autonomy_off:                           # X = the planner stops driving
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: autonomy/enable
+      deadman_buttons: [2]
+      message_value:
+        data:
+          value: false

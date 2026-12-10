@@ -1,0 +1,42 @@
+# OAK-D Pro W on USB 3: what every later feature uses, all 640x400 @ 30 fps and aligned to the color camera.
+#   /oak/rgb/image_raw      color 640x400 (sensor 1280x800 scaled 1/2 on the camera)     obstacles, SLAM, splats
+#   /oak/stereo/image_raw   depth 640x400 in mm, aligned pixel-for-pixel to the color    obstacles, map, splats
+#   /oak/imu/data           gyro + accel ~100-400 Hz                                       EKF, SLAM
+# ~38 MB/s over USB (USB 3 carries ~400). For high-res splat recordings use oak_hires.yaml.
+/oak:
+  ros__parameters:
+    camera:
+      i_pipeline_type: RGBD
+      i_nn_type: none
+      i_enable_imu: true
+      i_enable_ir: true
+      i_laser_dot_brightness: 600     # IR dot pattern: gives the stereo texture on a plain floor (0..1200)
+      i_floodlight_brightness: 0
+    rgb:
+      i_resolution: '800P'
+      i_set_isp_scale: true
+      i_isp_num: 1
+      i_isp_den: 2
+      i_width: 640
+      i_height: 400
+      i_fps: 30.0
+      i_low_bandwidth: false
+    left:
+      i_resolution: '400P'
+      i_fps: 30.0
+    right:
+      i_resolution: '400P'
+      i_fps: 30.0
+    stereo:
+      i_low_bandwidth: false
+      i_align_depth: true
+      i_width: 640
+      i_height: 400
+      i_subpixel: true
+      i_lr_check: true
+      i_depth_preset: HIGH_DENSITY    # fewer holes on cones and track edges
+      i_extended_disp: false
+    imu:
+      i_gyro_freq: 400
+      i_acc_freq: 400
+      i_message_type: IMU

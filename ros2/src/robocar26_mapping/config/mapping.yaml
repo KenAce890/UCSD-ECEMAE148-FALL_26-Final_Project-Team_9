@@ -1,0 +1,17 @@
+# Feature 8: lap-by-lap splat data on the car, compressed camera stream to the PC.
+lap_recorder:
+  ros__parameters:
+    output_dir: /data/splats     # = /mnt/t7/robocar/splats on the Jetson (the T7)
+    keyframe_m: 0.15             # a keyframe every 15 cm ...
+    keyframe_deg: 8.0            # ... or 8° of turning
+    min_lap_m: 5.0               # a lap is at least this long ...
+    lap_radius_m: 1.5            # ... and ends crossing the start line within this distance of the start point (either direction)
+    sharpness_ratio: 0.5         # skip blurred frames (sharpness < half of the recent ones)
+    points_per_frame: 1500       # starting points for the splat, from each keyframe's depth
+    max_depth_m: 4.0
+    pc_dest: ""                  # e.g. "me@my-pc:/data/robocar26" to rsync each lap there (needs an ssh key)
+
+pc_stream:
+  ros__parameters:
+    rate: 10.0                   # frames per second to the PC
+    jpeg_quality: 85

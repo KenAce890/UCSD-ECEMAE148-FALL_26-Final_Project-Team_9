@@ -1,0 +1,60 @@
+# RadioMaster Pocket over Bluetooth (ExpressLRS "BLE Joystick" mode) through ble_joy (rc/joy). Start with ble:=true.
+# The F710 (joy.yaml) is unchanged and still works; use one at a time.
+# Radio setup (EdgeTX, MDL -> MIXES): CH5 <- SA, CH6 <- SB, CH7 <- SC, CH8 <- SD. Then SYS -> Tools -> ExpressLRS ->
+# BLE Joystick (stay on that screen; leaving it disconnects = car stops). Measured on the radio (rc/joy axes):
+#   axis 3  right stick up/down     speed      (+ = up)          buttons: 2*axis = axis > 0.5, 2*axis+1 = axis < -0.5
+#   axis 4  right stick left/right  steering   (+ = right)
+#   axis 2  SA (CH5, 2-position)    E-STOP:  SA toward you (+) = e-stop (button 4), SA away (-) = resume (button 5)
+#   axis 6  SC (CH7, 3-position)    MODE:    toward you (+) = MANUAL (button 12), middle = off,
+#                                            away (-) = AUTO, planner drives (button 13)
+# After the radio connects, MODE does nothing until SC has been in the middle once (ble_joy arm_axes).
+# Radio off / out of range / leaves the BLE screen: ble_joy sends nothing -> manual and planner both stop.
+# Note: Bluetooth can take up to a few seconds to notice a silent link loss (radio dies mid-drive); turning
+# the radio off or leaving the BLE screen disconnects at once. For instant stop use E-STOP or the MODE middle.
+ble_joy:
+  ros__parameters:
+    device_name: "ExpressLRS Joystick"
+    num_axes: 9
+    rate_hz: 30.0
+    arm_axes: [6]
+
+joy_teleop_ble:
+  ros__parameters:
+    drive:                                  # MODE toward you (MANUAL): right stick drives
+      type: topic
+      interface_type: ackermann_msgs/msg/AckermannDriveStamped
+      topic_name: drive_teleop
+      deadman_buttons: [12]
+      axis_mappings:
+        drive-speed:
+          axis: 3
+          scale: 0.4                        # m/s at full stick = the drive gate's cap
+          offset: 0.0
+        drive-steering_angle:
+          axis: 4
+          scale: -0.300                     # rad; stick right (+) = steer right (-)
+          offset: 0.0
+    autonomy_hold:                          # MODE away (AUTO): the planner drives while frames keep coming (30/s)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: autonomy/enable
+      deadman_buttons: [13]
+      axis_mappings:
+        data:
+          value: true
+    stop:                                   # SA toward you: e-stop
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [4]
+      message_value:
+        data:
+          value: true
+    resume:                                 # SA away: resume (sent once when flipped)
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: estop
+      deadman_buttons: [5]
+      message_value:
+        data:
+          value: false

@@ -1,0 +1,67 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    metersPerUnit = 1
+    subLayers = [
+        @./track_scene_swept.usda@
+    ]
+    upAxis = "Z"
+)
+
+over "World"
+{
+    def Xform "Objects"
+    {
+        def Xform "Robocar" (
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsMassAPI"]
+        )
+        {
+            bool physics:kinematicEnabled = 1
+            float physics:mass = 3
+            float xformOp:rotateZ = 0.41203612
+            double3 xformOp:translate = (-2.8591437984109254, -0.28321156898973987, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ"]
+
+            def "Splat" (
+                prepend references = @robocar_splat.usdc@</Robocar>
+            )
+            {
+            }
+
+            def Cube "Collider" (
+                prepend apiSchemas = ["PhysicsCollisionAPI"]
+            )
+            {
+                double size = 1
+                token visibility = "invisible"
+                float3 xformOp:scale = (0.483, 0.3171546, 0.28561372)
+                double3 xformOp:translate = (1.3877787807814457e-17, -2.7755575615628914e-17, 0.14280685542937277)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+            }
+        }
+    }
+
+    over "Cameras"
+    {
+        def Camera "Robocar_chase"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (0.007191324873165773, -0.9999741420889687, 0, 0), (0.3640364395886395, 0.0026179719980395, 0.9313810266879204, 0), (-0.9313569431201958, -0.006697863543615513, 0.3640458530539191, 0), (-4.791093840926813, -0.29710520864469614, 0.8693999999999998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        def Camera "Robocar_side"
+        {
+            float2 clippingRange = (0.02, 500)
+            float focalLength = 18
+            float horizontalAperture = 20.955
+            float verticalAperture = 13.096875
+            matrix4d xformOp:transform = ( (-0.9949372376779475, -0.10049822427175244, 0, 0), (0.028857545517193876, -0.28569108390816206, 0.9578871784516707, -0), (-0.09626596048707214, 0.9530376233358284, 0.2871448299341247, 0), (-3.015154963323582, 1.2613064420488482, 0.5796, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+}
+
