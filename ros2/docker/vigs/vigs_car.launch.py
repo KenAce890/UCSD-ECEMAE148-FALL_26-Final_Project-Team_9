@@ -19,9 +19,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("max_gaussians", default_value="1500000"),
         DeclareLaunchArgument("tile_reserve", default_value="8", description="tile entries reserved per Gaussian (sims peaked at 1.2; 12 B each)"),
-        DeclareLaunchArgument("max_keyframes", default_value="150"),
+        DeclareLaunchArgument("max_keyframes", default_value="600", description="2026-12-09: 150 filled in ~30 s of driving, then prune ran every frame and the map shrank 85%; ~2.4 MB each"),
         DeclareLaunchArgument("update_iterations", default_value="8", description="mapping optimization steps per keyframe (lighter: 4)"),
-        DeclareLaunchArgument("covisibility", default_value="0.85", description="new keyframe when less of the last one is in view (fewer: 0.75)"),
+        DeclareLaunchArgument("covisibility", default_value="0.6", description="new keyframe when less of the last one is in view; 0.85 made ~5/s while driving (2026-12-09)"),
         DeclareLaunchArgument("save_dir", default_value="/data/splats/vigs/" + time.strftime("%Y%m%d_%H%M%S"),
                               description="on the T7; a new folder each run so splats never overwrite each other"),
         DeclareLaunchArgument("save_every_s", default_value="30.0",
