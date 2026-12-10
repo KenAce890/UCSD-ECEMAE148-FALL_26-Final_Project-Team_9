@@ -20,7 +20,7 @@ def corr(t, on):
 
 
 def mosaic(on):
-    pts = {"line": [], "track": [], "off": [], "seen": []}; path = []
+    pts = {"line": [], "off": [], "seen": []}; path = []
     for k in range(len(Z["t"])):
         t = Z["t"][k]; L = Z["local"][k].astype(np.int16); W = Z["walls"][k].astype(np.int16)
         ox, oy, r = Z["lo"][k]; wx, wy, wr = Z["wo"][k]; px, py, _ = Z["pose"][k]
