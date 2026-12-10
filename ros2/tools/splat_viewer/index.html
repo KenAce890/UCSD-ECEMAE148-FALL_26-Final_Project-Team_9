@@ -448,7 +448,13 @@ $('#cut').oninput = e => { const v = +e.target.value; cutV = v >= 5 ? null : v; 
 const bgs = ['#000', '#5b6268', '#fff'];
 bgs.forEach((c, i) => { $('#bg' + i).onclick = () => { stage.style.background = c; bgs.forEach((_, j) => $('#bg' + j).setAttribute('aria-pressed', String(i === j))); }; });
 setMode('A');
+if (gl) addEventListener('load', () => {
+  const s = globalThis.SPLAT_4LAPS; if (!s || S.A) return;
+  const u = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  load(new File([u], '4 laps, 2026-12-09 (live VIGS)'), 'A');
+});
 }
 </script>
+<script src="splats/4laps_20261209.js" defer></script>
 </body>
 </html>
