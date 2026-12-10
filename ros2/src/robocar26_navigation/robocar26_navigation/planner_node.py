@@ -113,7 +113,7 @@ class Planner(Node):
         self.nogo_keep_s = P("nogo_keep_s", 900.0)
         self.nogo = []                                 # (x, y, t)
 
-        self.mpc = SpatialMPC(n=self.n, ds=self.ds, u_max=math.tan(self.max_steer) / self.L)
+        self.mpc = SpatialMPC(n=self.n, ds=self.ds, u_max=math.tan(self.max_steer) / self.L, r_du=P("mpc_steer_smooth", 2.0))
         # one line in view: the corridor ends this far inside where the other line must be (track width away). < 0: off (as before)
         self.one_line_bound = P("one_line_bound_m", -1.0)
         self.corr = Corridor(self.n, self.ds, self.scan_w, self.track_w, self.center_gain, self.keep_middle, self.L, self.max_steer,

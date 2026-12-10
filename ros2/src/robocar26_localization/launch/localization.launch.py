@@ -30,10 +30,11 @@ def generate_launch_description():
         DeclareLaunchArgument("slam", default_value="true"),
         DeclareLaunchArgument("map", default_value="new", description="SLAM map: new, continue or localize"),
         DeclareLaunchArgument("vo", default_value="cuvslam", description="visual odometry: cuvslam (GPU, default) or rtabmap (CPU)"),
+        DeclareLaunchArgument("rtabmap", default_value="false", description="RTAB-Map loop closure with cuVSLAM: off for laps (CPU)"),
         camera,
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(get_package_share_directory("robocar26_localization"), "launch", "slam.launch.py")),
-            launch_arguments={"map": LaunchConfiguration("map"), "vo": LaunchConfiguration("vo")}.items(), condition=IfCondition(LaunchConfiguration("slam"))),
+            launch_arguments={"map": LaunchConfiguration("map"), "vo": LaunchConfiguration("vo"), "rtabmap": LaunchConfiguration("rtabmap")}.items(), condition=IfCondition(LaunchConfiguration("slam"))),
         *ekf_inputs_actions(ekf),        # ekf_inputs:=auto|cpp|py (auto: the C++ port if built)
         # nice -10: at load spikes (stack start, VIGS/RTAB-Map keyframes) the 30 Hz filter missed its period by 1-2
         # cycles (up to 0.29 s at start-up in dataset 2); a higher priority keeps it on time. The car container is

@@ -58,6 +58,11 @@ def nodes(context):
     else:
         acts.append(Node(package="rtabmap_odom", executable="rgbd_odometry", name="rgbd_odometry", namespace="slam",
                          parameters=[cfg], additional_env=one, output="screen", arguments=["--ros-args", "--log-level", "warn"]))
+    # rtabmap:=false (default): with cuVSLAM, RTAB-Map only adds map -> odom (loop closure) for the saved line map
+    # and lap_recorder poses; nothing that drives uses it (EKF: cuVSLAM VO; VIGS: EKF), and its ~2/3 core starved
+    # the costmap to 3 Hz on the real car (2026-12-09: jerky stop-start and zigzag; smooth with it off)
+    if context.launch_configurations["vo"] == "cuvslam" and context.launch_configurations.get("rtabmap", "false") != "true":
+        return acts
     return acts + [
         Node(package="rtabmap_sync", executable="rgbd_sync", name="rgbd_sync", namespace="slam", parameters=[cfg],
              remappings=cam, additional_env=one, output="screen"),
@@ -70,6 +75,7 @@ def nodes(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("map", default_value="new", description="new, continue or localize"),
+        DeclareLaunchArgument("rtabmap", default_value="false", description="RTAB-Map loop closure with cuVSLAM (map -> odom): off for laps"),
         DeclareLaunchArgument("database", default_value="/data/maps/rtabmap.db"),
         DeclareLaunchArgument("vo", default_value="cuvslam", description="visual odometry: cuvslam (GPU, default) or rtabmap (CPU)"),
         OpaqueFunction(function=nodes),

@@ -8,6 +8,7 @@ costmap_node:
     margin_m: 0.10               # car center keeps half the car width + this from walls / obstacles (0.05 clipped
                                  # a cone in the courtyard sim: the 48 cm car's corners swing wider when it swerves)
     cost_decay_m: 0.25
+    obstacle_extra_margin_m: 0.05  # obstacles only, on top of margin_m: the real car passed cones by ~1 inch (2026-12-09)
     line_v_min: 120              # white line: brightness (HSV V) at least this ...
     line_v_above_track: 50       # ... and this much brighter than the floor around it (line_local_px window):
     line_local_px: 31            #     works under uneven light (lamp pools at night); 0 = vs the whole track instead
@@ -38,7 +39,7 @@ costmap_node:
     yellow_local_px: 25          #     the whole floor yellowish), within this window
     yellow_object_margin_px: 0   # >0: yellow pixels within this many px (at 320 wide) of a model obstacle/person mask are not a dash (Isaac: the green chair's legs, 6)
     model_obstacles: false       # also mark the bottom of each model obstacle mask (on the floor, by depth) as an obstacle
-    offtrack_cost: 99            # the model's not-track mask is a hard edge (70 = drivable). Isaac E6 2026-12-09: 5/5 laps with obstacles
+    offtrack_cost: 70            # 99 (Isaac E6) made the real courtyard corridor close and reopen: stop-start + zigzag (2026-12-09); 70 = drivable, less preferred
     # one white line not found (faded, dim at night) but the yellow dashes are: a virtual line where it must be,
     # beside the dash center line (linefind.yellow_edges). Kept only briefly, never where a real line is.
     virtual_lines: true          # Isaac 2026-12-08 night U-turn: 0 laps without it, 5/5 in every run with it
@@ -81,6 +82,7 @@ planner:
     center_lookahead_m: 0.6
     keep_from_edge_m: 0.08
     steer_rate: 2.5              # rad/s servo speed (MPC steering-change limit)
+    mpc_steer_smooth: 2.0        # MPC weight on steering changes (higher = smoother, slower to react); 2.0 = the old fixed value
     rate: 20.0
     stop_m: 0.155                # same as the obstacle node: 6 in
     slow_m: 0.46                 # back up until the obstacle is 1.5 ft away

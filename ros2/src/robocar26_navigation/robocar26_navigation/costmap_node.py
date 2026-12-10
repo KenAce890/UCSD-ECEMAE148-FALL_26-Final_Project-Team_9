@@ -96,6 +96,8 @@ class CostmapNode(Node):
         self.rate = P("rate", 10.0)
         self.max_range = P("max_range_m", 3.0)
         self.margin = P("margin_m", 0.05)
+        # real car 2026-12-09: passed cones by ~1 inch (margin_m is shared with the lines, so it narrows the lane):
+        self.obs_extra_px = int(round(P("obstacle_extra_margin_m", 0.0) / self.res))
         self.decay_m = P("cost_decay_m", 0.25)
         self.lf = {"v_min": P("line_v_min", 170), "v_rel": P("line_v_above_track", 45), "s_max": P("line_s_max", 50),
                    "v_min_dark": P("line_v_min_dark", 170), "v_dark_above": P("line_v_dark_above_floor", 35),
@@ -438,7 +440,11 @@ class CostmapNode(Node):
         prior = self.prior_walls(stamp)
         if prior is not None:
             walls |= prior & (L["walls"] > -1.0)        # saved lines, unless seen clearly free now
-        lethal = walls | (L["obstacles"] > self.thr["obstacles"])
+        obs = L["obstacles"] > self.thr["obstacles"]
+        if self.obs_extra_px > 0 and obs.any():       # obstacles only: pass cones wider without narrowing the lane
+            k = 2 * self.obs_extra_px + 1
+            obs = cv2.dilate(obs.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+        lethal = walls | obs
         dist = cv2.distanceTransform((~lethal).astype(np.uint8), cv2.DIST_L2, 5) * self.res
         cost = np.zeros(lethal.shape, np.int16)
         ramp = (dist > self.inscribed) & (dist < self.inscribed + self.decay_m)
