@@ -1,0 +1,17 @@
+digraph G { rankdir=TB;
+#include
+  rf [label="Roboflow 'Racetrack'\n11,338 images\n(tried first: did not\ngeneralize to our track)", style="rounded,dashed", fillcolor="white", fontcolor="#6B7380"];
+  coco [label="yolo11n-seg.pt\nCOCO-pretrained", fillcolor="#FDF1C7", color="#E0A800"];
+  gt [label="461 hand-masked frames\nof our track\n327 train · 68 val · 66 test", fillcolor="#DCE8FA", color="#3A7BD5"];
+  teach [label="Teacher\nyolo11s-seg, 640 px", fillcolor="#DCE8FA", color="#3A7BD5"];
+  pool [label="Unlabelled frames\nfrom our drives"];
+  auto [label="Auto-labels\nteacher boxes → SAM 2 masks\n+ color-blob cones\nflagged frames dropped", fillcolor="#DCE8FA", color="#3A7BD5"];
+  ds [label="final_ds\n783 train · 76 val · 74 test\nclasses: obstacle, person, racetrack"];
+  v1 [label="Model v1\nyolo11n-seg, 416 px\n120 epochs", fillcolor="#DDF3E7", color="#2BB673"];
+  ds2 [label="final_ds_v2\n1,765 · 200 · 213\n(+ new drives, people fixed by hand)"];
+  v2 [label="Model v2 (deployed)\nmask mAP50 0.794 → 0.825\nperson 0.82 → 0.89", fillcolor="#DDF3E7", color="#2BB673"];
+  exp [label="ONNX 256×416\n→ .blob for the OAK\n(also run on the PC sim)", fillcolor="#EDE3F7", color="#7B4BB7"];
+  gt -> teach; teach -> auto; pool -> auto; auto -> ds; gt -> ds;
+  coco -> v1 [label="transfer\nlearning"]; ds -> v1; v1 -> v2 [label="fine-tune\n60 epochs"]; ds2 -> v2; v2 -> exp;
+  rf -> gt [style=dashed, label="replaced by", fontcolor="#6B7380", color="#9AA5B4"];
+}

@@ -1,0 +1,13 @@
+digraph G { rankdir=TB;
+#include
+  st [label="OAK stereo pair\n+ IMU", fillcolor="#DCE8FA", color="#3A7BD5"];
+  cuv [label="cuVSLAM\n(Isaac ROS, on the GPU)\nvisual odometry", fillcolor="#D6EAF2", color="#0B6E99"];
+  wh [label="VESC\nwheel odometry", fillcolor="#DDF3E7", color="#2BB673"];
+  ei [label="ekf_inputs (C++)\ngyro bias at start\nVO speed from pose\ngyro at 50 Hz", fillcolor="#D6EAF2", color="#0B6E99"];
+  ekf [label="robot_localization EKF\n30 Hz · 2D\n/odometry/filtered", fillcolor="#D6EAF2", color="#0B6E99"];
+  users [label="costmap · planner\nVIGS (pose for the splat)"];
+  rtab [label="RTAB-Map\n(off while driving;\nafter the drive only)", style="rounded,dashed", fillcolor="white"];
+  st -> cuv; st -> ei [label="IMU"]; cuv -> ei [label="/vo/odom"]; wh -> ei;
+  ei -> ekf; ekf -> users [label="TF odom→base_link"];
+  ekf -> rtab [style=dashed, label="recorded"];
+}

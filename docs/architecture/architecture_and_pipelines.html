@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Robocar26: Architecture and Pipelines (Team 9, ECE/MAE 148 Fall 2026)</title>
+<style>
+  @page { size: letter; margin: 0.6in 0.65in 0.65in 0.65in; }
+  :root { --ink:#0E1726; --ink2:#1F2A3C; --mute:#5B6778; --rule:#D5DAE2; --panel:#EEF1F5;
+          --blue:#3A7BD5; --teal:#0B6E99; --green:#2BB673; --yellow:#E0A800; --red:#D64545; --purple:#7B4BB7; }
+  * { box-sizing: border-box; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink2); font-size: 10pt; line-height: 1.42; margin: 0; }
+  h1 { font-size: 24pt; color: var(--ink); margin: 0 0 4pt; line-height: 1.15; }
+  h2 { font-size: 15pt; color: var(--ink); margin: 0 0 6pt; padding-bottom: 3pt; border-bottom: 2px solid var(--ink); break-after: avoid; }
+  h3 { font-size: 11.5pt; color: var(--ink); margin: 12pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 6pt; padding-left: 16pt; }
+  li { margin: 0 0 2pt; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.6pt; background: var(--panel); padding: 0 2pt; border-radius: 2px; }
+  section { break-before: page; }
+  section.first { break-before: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 8pt; font-size: 8.8pt; break-inside: auto; }
+  th { text-align: left; background: var(--ink2); color: white; font-weight: 600; padding: 3pt 5pt; }
+  td { padding: 3pt 5pt; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tr { break-inside: avoid; }
+  figure { margin: 6pt 0 10pt; break-inside: avoid; text-align: center; }
+  figure img { max-width: 100%; }
+  figcaption { font-size: 8.5pt; color: var(--mute); font-style: italic; margin-top: 3pt; text-align: left; }
+  .lead { font-size: 11pt; color: var(--ink2); }
+  .sub { color: var(--mute); font-size: 10.5pt; margin-bottom: 14pt; }
+  .callout { background: var(--panel); border-left: 4px solid var(--teal); padding: 6pt 9pt; margin: 6pt 0 10pt; break-inside: avoid; }
+  .callout.warn { border-left-color: var(--yellow); }
+  .callout.ok { border-left-color: var(--green); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin: 6pt 0 10pt; }
+  .stat { background: var(--panel); border-radius: 6px; padding: 6pt 8pt; break-inside: avoid; }
+  .stat b { display: block; font-size: 15pt; color: var(--green); line-height: 1.1; }
+  .stat span { font-size: 8.4pt; color: var(--mute); }
+  .toc { columns: 2; column-gap: 18pt; font-size: 9pt; }
+  .toc div { margin-bottom: 2pt; }
+  .tag { display: inline-block; font-size: 7.8pt; font-weight: 700; color: white; border-radius: 3px; padding: 0 4pt; margin-right: 3pt; }
+  .t-blue{background:var(--blue)} .t-teal{background:var(--teal)} .t-green{background:var(--green)} .t-yellow{background:var(--yellow)} .t-red{background:var(--red)} .t-purple{background:var(--purple)}
+  .small { font-size: 8.6pt; color: var(--mute); }
+  .cover { border-top: 6px solid var(--yellow); padding-top: 14pt; }
+</style>
+</head>
+<body>
+
+<section class="first cover">
+  <h1>Robocar26: Architecture and Pipelines</h1>
+  <div class="sub">Team 9 · ECE/MAE 148 Fall 2026 · UC San Diego · state as of 2026-12-10</div>
+
+  <p class="lead">A 1/10-scale Ackermann car that drives itself around an outdoor courtyard track at night, avoids obstacles,
+  stops for people, and builds a 3D Gaussian splat of the track live on its own Jetson Orin Nano while it drives. The same
+  track is rebuilt as a photoreal Gaussian-splat world, and the car's own ROS 2 code is tested in it in Isaac Sim before
+  changes go to the real car.</p>
+
+  <h3>Project goals</h3>
+  <ol>
+    <li><b>Stay on the track</b>: drive between the white lines, including the tight planter U-turn (0.84 m minimum turn radius).</li>
+    <li><b>Dodge obstacles</b>: cones, chairs, bags; anything on the track or within 2 m of its edge.</li>
+    <li><b>Stop for people</b> and wait until they leave.</li>
+    <li><b>Splat live on the Nano</b>: a Gaussian splat that covers the whole track, built during autonomous laps.</li>
+  </ol>
+
+  <h3>The system in one picture</h3>
+  <figure>
+    <img src="diagrams/overview.svg" style="width:56%">
+    <figcaption>Figure 1. Everything that runs while the car drives is on the Jetson Orin Nano, split into two containers.
+    After a drive, the same Nano corrects the drift with RTAB-Map loop closure. The team PC builds the high-quality metric
+    splat and runs the simulators.</figcaption>
+  </figure>
+
+  <h3>Contents</h3>
+  <div class="toc">
+    <div>1. Hardware architecture</div>
+    <div>2. Software architecture</div>
+    <div>3. Driving pipeline (camera to motor)</div>
+    <div>4. Localization pipeline</div>
+    <div>5. Safety design</div>
+    <div>6. Perception model pipeline (transfer learning)</div>
+    <div>7. Live splatting on the Nano</div>
+    <div>8. Fitting it on the Nano: offload, C++, trimming, quantization</div>
+    <div>9. After the drive: loop closure, second splat, track map</div>
+    <div>10. Offline metric splat pipeline (PC)</div>
+    <div>11. Simulation: Isaac Sim closed loop and the Unity game</div>
+    <div>12. Data, storage and recordings</div>
+    <div>13. Testing and validation method</div>
+    <div>14. Results, limits and next steps</div>
+    <div>Appendix A. Repository map</div>
+    <div>Appendix B. Open-source projects and papers</div>
+  </div>
+</section>
+
+<section>
+  <h2>1. Hardware architecture</h2>
+  <table>
+    <tr><th style="width:24%">Part</th><th>Role and key numbers</th></tr>
+    <tr><td><b>Jetson Orin Nano 8 GB</b> (7.3–7.6 GB usable)</td><td>Runs everything on the car: driving stack, live splat, post-drive processing. 25 W power mode. 8 GB swap file on the T7 (the Nano froze compiling VIGS without it).</td></tr>
+    <tr><td><b>Luxonis OAK-D Pro W</b></td><td>127° wide color camera, stereo depth and BMI270 IMU over USB 3. RGB 640 × 400 (sensor 1280 × 800). Our YOLO11n-seg model (416 × 256) runs <i>on the camera's own chip</i> (6 SHAVE cores), so it costs the Nano nothing. Mounted 0.237 m high, pitched 0.044 rad, 0.292 m ahead of the rear axle.</td></tr>
+    <tr><td><b>VESC</b> motor controller</td><td>FOC sensorless (the motor has no hall cable). Drives motor and steering servo; reports wheel odometry and battery voltage. Speed gain 4,480 ERPM per m/s (measured over 13 runs). The motor stalls below ~0.2 m/s.</td></tr>
+    <tr><td><b>Ackermann chassis</b></td><td>Wheelbase 0.26 m, footprint 0.483 × 0.279 m, rear axle to front bumper 0.419 m. Steering limit 0.300 rad (17.2°) → minimum turn radius 0.84 m (0.83 m measured from bags).</td></tr>
+    <tr><td><b>RadioMaster Pocket</b> (ExpressLRS, Bluetooth joystick)</td><td>SA = latched e-stop; SC = mode (stop / AUTO / manual). A Logitech F710 gamepad config is kept as a backup.</td></tr>
+    <tr><td><b>Samsung T7 SSD</b></td><td>Mounted at <code>/mnt/t7/robocar</code> (<code>/data</code> inside the containers). Recordings (~40 MB/s), splats, models, post-drive results. Nothing large goes on the Nano's SD card.</td></tr>
+    <tr><td><b>Team PC</b></td><td>RTX 5070 Ti 16 GB, Windows + WSL Ubuntu. Trains the metric splats (nerfstudio) and runs Isaac Sim and the Unity sim.</td></tr>
+  </table>
+
+  <h3>How the car evolved</h3>
+  <p>The project started on a Raspberry Pi 5 with DonkeyCar 5.4: a CNN pilot trained on driving tubs, an OpenCV yellow-line
+  follower, Claude as a driving supervisor (go / stop / speed), and DonkeyCar obstacle avoidance on the Jetson Nano with
+  the OAK-D Pro W. Those folders (<code>mycar*</code>) are still in the repo. The final system replaces them with a full
+  ROS 2 stack on the Jetson Orin Nano, described in the rest of this document.</p>
+
+</section>
+
+<section>
+  <h2>2. Software architecture</h2>
+  <table>
+    <tr><th style="width:24%">Layer</th><th>What it is</th></tr>
+    <tr><td>OS and middleware</td><td>JetPack (L4T R39.2.1), Docker with the NVIDIA runtime, ROS 2 Jazzy. Fast DDS with a large shared-memory segment (<code>ros2/fastdds.xml</code>), without which camera frames drop.</td></tr>
+    <tr><td>Container <code>robocar26</code></td><td>Built on the class image <code>ucsd_robocar:stable</code>, plus depthai 2.34, Isaac ROS 4.6 (cuVSLAM), RTAB-Map. Runs the whole driving stack. Started by <code>./robocar26.sh car</code>.</td></tr>
+    <tr><td>Container <code>robocar26-vigs</code></td><td>VIGS-Fusion built from source with our patch (<code>docker/vigs/patch_vigs.py</code>, 14 sections). Capped at 2.2 GB of memory. Started by <code>VIGS=1 ./robocar26.sh car</code> or <code>./robocar26.sh vigs</code>.</td></tr>
+    <tr><td>ROS domains</td><td><b>26</b> = the real car · <b>27</b> = post-drive processing on the Nano · <b>42</b> = the simulator on the PC. The sim refuses domain 26, so it can never drive the real car.</td></tr>
+  </table>
+
+  <h3>ROS 2 packages (<code>ros2/src</code>)</h3>
+  <table>
+    <tr><th style="width:24%">Package</th><th>Nodes</th></tr>
+    <tr><td><code>robocar26_bringup</code></td><td><code>drive_gate</code> (safety gate), <code>ble_joy</code> / <code>crsf_joy</code> (radio), <code>calibrate_speed</code>; launch files <code>car.launch.py</code> etc.; configs <code>car.yaml</code>, <code>robot.yaml</code>.</td></tr>
+    <tr><td><code>robocar26_perception</code></td><td><code>oak_node</code> (camera + on-chip model), <code>obstacle_node</code>, <code>yolo_seg</code> (mask decoding).</td></tr>
+    <tr><td><code>robocar26_localization</code></td><td><code>ekf_inputs</code> (Python fallback), <code>ekf_select</code>, <code>pose_check</code>; robot_localization EKF config.</td></tr>
+    <tr><td><code>robocar26_ekf_inputs</code></td><td>The C++ port of <code>ekf_inputs</code> (same topics and math, ~⅓ of the CPU).</td></tr>
+    <tr><td><code>robocar26_navigation</code></td><td><code>costmap_node</code>, <code>planner_node</code>, <code>mpc</code> (OSQP), <code>corridor</code>, <code>linefind</code>.</td></tr>
+    <tr><td><code>robocar26_mapping</code></td><td><code>lap_recorder</code>, <code>pc_stream</code> (stream to the PC).</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>3. Driving pipeline (camera to motor)</h2>
+  <figure>
+    <img src="diagrams/driving.svg" style="max-width:100%; max-height:4.6in">
+    <figcaption>Figure 2. The live driving pipeline with its main topics and rates.</figcaption>
+  </figure>
+  <table>
+    <tr><th style="width:15%">Stage</th><th style="width:30%">In → out</th><th>What it does</th></tr>
+    <tr><td><b>Camera + model</b><br><code>oak_node</code></td><td>→ <code>/oak/rgb/image_raw</code>, <code>/oak/stereo/image_raw</code>, <code>/oak/imu/data</code>, <code>/oak/nn/detections</code>, <code>/oak/nn/instances</code>, <code>/oak/nn/classes</code></td><td>RGB 30 Hz, depth aligned to RGB, IMU ~400 msg/s. Model output (racetrack, obstacle, person) at 11–18 Hz; the instance image holds one object number per pixel.</td></tr>
+    <tr><td><b>Obstacles</b><br><code>obstacle_node</code></td><td>detections + instances + depth → <code>/obstacles/detections</code> (3D), <code>/obstacles/nearest</code>, <code>/speed_limit</code></td><td>Fits the floor plane; distance = stereo depth inside each object's mask, from the front bumper. In the path = the strip the car will sweep (its width + 5 cm each side, bent by the current steering). <b>Depth guard</b>: anything 8–60 cm tall in the path counts even if the model missed it. Obstacles: slow from 0.46 m (1.5 ft), stop at 0.155 m (6 in). People: slow from 0.61 m, stop at 0.305 m, remembered 1.5 s.</td></tr>
+    <tr><td><b>Costmap</b><br><code>costmap_node</code></td><td>camera, masks, obstacles, EKF → <code>/costmap/local</code>, <code>/costmap/walls</code></td><td>160 × 160 cells of 5 cm (8 × 8 m) around the car, ~5 Hz. Layers: white lines = lethal walls; obstacles + 5 cm; off-track cost 70 from the model's track mask; <b>virtual lines</b> 0.61 m either side of the yellow centre dashes when the white lines fade at night.</td></tr>
+    <tr><td><b>Planner</b><br><code>planner_node</code></td><td>costmap + EKF → <code>/planner/path</code>, <code>/drive_auto</code></td><td>Corridor between the lines; MPC as a quadratic program solved by OSQP every cycle, 25 steps of 0.1 m (2.5 m ahead). Stops before a blocking line; never crosses a line to pass. Stuck or lines lost → backs up 0.97 m along its own path, up to 3 tries in 30 s. Person seen → waits until they leave.</td></tr>
+    <tr><td><b>Mux + gate</b></td><td>planner + radio → <code>/ackermann_cmd</code> → VESC</td><td>Radio (priority 100) beats the planner (50). Gate at 50 Hz: caps 0.4 m/s and 0.300 rad, applies the obstacle speed limit, stops after 0.25 s without commands. See section 5.</td></tr>
+  </table>
+  <figure>
+    <img src="img/perception_costmap.jpg" style="width:88%">
+    <figcaption>Figure 3. A real drive: the model outlines a chair as an obstacle 1.77 m ahead (left). Right: the costmap the
+    car used (car facing up): black = lines and obstacles, orange/red = too close for the car's centre, violet = off-track,
+    blue = the planner's path.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>4. Localization pipeline</h2>
+  <figure>
+    <img src="diagrams/localization.svg" style="max-width:100%; max-height:2.1in">
+    <figcaption>Figure 4. Where the car thinks it is: visual odometry on the GPU, wheel odometry and the camera gyro fused by an EKF.</figcaption>
+  </figure>
+  <ul>
+    <li><b>cuVSLAM</b> (NVIDIA Isaac ROS) computes visual odometry from the OAK's stereo pair on the GPU. Its twist reads
+    ~10% low, so <code>ekf_inputs</code> derives speed from its pose instead.</li>
+    <li><b>ekf_inputs</b> (C++) measures the gyro bias at every start, converts the IMU's ~400 messages/s into a yaw rate sent at 50 Hz, and packages VO and wheel odometry for the EKF.</li>
+    <li><b>robot_localization EKF</b> fuses them at 30 Hz into <code>/odometry/filtered</code> and the TF <code>odom → base_link</code>. The costmap, planner and the live splat all use this pose.</li>
+    <li><b>RTAB-Map is off while driving.</b> It used about ⅔ of a CPU core and slowed the costmap to 3 Hz with stale gaps;
+    the planner stops when the costmap is older than 0.6 s, so the car became jerky. With it off, the costmap runs at ~5 Hz
+    (worst gap &lt; 0.3 s) and the car drove "very smooth, no drifts". RTAB-Map now runs only after the drive (section 9).</li>
+    <li><b>Drift:</b> the EKF drifts about 3.5° of heading per minute (0.7 m / 5° after 2 min; 4.0 m / 35° after 10 min).
+    Driving does not need a global map (it uses the local costmap), so live drift does not affect lap-keeping; it is removed afterwards for the maps.</li>
+  </ul>
+
+  <h2 style="margin-top:14pt">5. Safety design</h2>
+  <div class="callout"><b>Rule: the driver always wins.</b> Every motor command passes one gate, and the person on the radio can always take over or stop the car.</div>
+  <ul>
+    <li><b>One path to the motor:</b> planner → <code>ackermann_mux</code> → <code>drive_gate</code> → VESC. Nothing else publishes to the VESC.</li>
+    <li><b>Mux priorities:</b> radio 100 over planner 50: whichever higher-priority source is sending wins.</li>
+    <li><b>Latched e-stop</b> on switch SA; it stays stopped until the switch is flipped back.</li>
+    <li><b>Watchdog:</b> no commands for 0.25 s → stop. Radio silent → stop.</li>
+    <li><b>Caps:</b> 0.4 m/s forward and 0.300 rad steering, whatever the planner asks for.</li>
+    <li><b>Obstacle check required:</b> with <code>require_speed_limit</code>, forward driving is blocked if the obstacle node goes quiet; reversing stays allowed.</li>
+    <li><b>Autonomy off by default</b>: the planner only drives after AUTO is selected on the radio (<code>/autonomy/enable</code>).</li>
+    <li><b>Simulator isolation:</b> the sim uses ROS domain 42 and Zenoh on localhost only, so it can never command the real car.</li>
+  </ul>
+  <p class="small">Tested by <code>tests/gate_check.py</code> (16 checks: priorities, caps, e-stop, speed limit, watchdog, required obstacle check) and <code>tests/system_check.py</code> (72 checks on the running car, sending a speed command only with the drive battery off).</p>
+</section>
+
+<section>
+  <h2>6. Perception model pipeline (transfer learning)</h2>
+  <figure>
+    <img src="diagrams/training.svg" style="max-width:100%; max-height:3.5in">
+    <figcaption>Figure 5. How the obstacle model was made. A public Roboflow set was tried first and did not carry over to our track; the deployed model is trained on our own data, starting from COCO-pretrained weights.</figcaption>
+  </figure>
+  <ol>
+    <li><b>First attempt:</b> fine-tuning on the Roboflow "Racetrack" set (11,338 images, 10 classes, CC BY 4.0). It did not generalize to the courtyard at night, and it was dropped.</li>
+    <li><b>Hand labels:</b> 461 frames of our own track were hand-masked (327 train, 68 validation, 66 test), with 3 classes: obstacle, person, racetrack.</li>
+    <li><b>Teacher + auto-labels:</b> a larger teacher model (YOLO11s-seg, 640 px) trained on the hand labels drew boxes on unlabelled frames from our drives; <b>SAM 2</b> turned the boxes into clean masks, and a colour-blob detector added cones. Frames the checks flagged were dropped (432 auto-labelled frames kept).</li>
+    <li><b>Model v1:</b> YOLO11n-seg started from <b>COCO-pretrained weights</b> (transfer learning), 416 px, 120 epochs on 783 training frames (hand + seed + auto labels), with strong augmentation (mosaic, mixup, copy-paste, brightness).</li>
+    <li><b>Model v2 (deployed):</b> v1 fine-tuned for 60 epochs on 1,765 frames that add new drives, with person labels corrected by hand. Test mask mAP50 0.794 → 0.825; person 0.82 → 0.89.</li>
+    <li><b>Deploy:</b> exported to ONNX at 256 × 416 and compiled to a <code>.blob</code> for the OAK's chip. The same ONNX runs on the PC in the simulator (<code>nn_sim.py</code>), so the sim sees exactly what the car sees.</li>
+  </ol>
+  <div class="grid2">
+    <figure>
+      <img src="img/paper_bag.jpg" style="width:100%">
+      <figcaption>Figure 6. A brown paper bag, never in any training set, outlined as an obstacle at 0.71 m on a live drive.</figcaption>
+    </figure>
+    <div class="callout ok" style="align-self:start">
+      <b>Why it generalizes.</b> The network starts from features learned on COCO's 118k everyday photos, then learns from
+      our examples what "an object on the track" looks like. So it flags objects it never saw, like the paper bag. The
+      depth guard (8–60 cm tall in the path) backs it up when the model misses something.<br><br>
+      <b>Not transfer learning:</b> the Gaussian splats are fitted from scratch for each scene, and cuVSLAM, the EKF and
+      the MPC have no learned weights.
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>7. Live splatting on the Nano</h2>
+  <p>VIGS-Fusion (Ndoye et al., ICAR 2025) is an RGB-D + IMU Gaussian-splatting SLAM system written in C++/CUDA. We run it
+  beside the driving stack in its own container and patched it so that it only <i>maps</i>: the camera pose comes from
+  the car's EKF, which costs nothing extra and avoids VIGS's own tracking (which drifted even with the car parked).</p>
+  <figure>
+    <img src="diagrams/splat_live.svg" style="max-width:100%; max-height:3.4in">
+    <figcaption>Figure 7. The live splat pipeline inside the <code>robocar26-vigs</code> container.</figcaption>
+  </figure>
+  <table>
+    <tr><th style="width:22%">Step</th><th>Detail</th></tr>
+    <tr><td>Pose</td><td>Every frame is placed at the EKF pose (TF <code>odom → camera</code>); <code>pose_frame:=map</code> after the drive uses the loop-closed poses.</td></tr>
+    <tr><td>Input</td><td>RGB + depth downsampled to 320 × 200; undistorted once per frame (the wide lens would bow straight lines); best-effort QoS to match the camera.</td></tr>
+    <tr><td>Masks</td><td>People are removed using the model's classes (they move and would leave ghosts); a ring around each obstacle's edge is cleared (stereo "flying pixels" cause floaters).</td></tr>
+    <tr><td>Keyframes</td><td>New keyframe when less than 60% of the last one is still in view. Sliding window of 600 keyframes (~2.4 MB each): the oldest keyframe leaves, its Gaussians stay. (Before this fix, pruning ran every frame once the window filled, and the map shrank by 85%.)</td></tr>
+    <tr><td>Trim</td><td>At each keyframe: remove Gaussians more than 3 m sideways from everywhere the car has been (unless still ahead within 6 m), outside −0.6…2.3 m height, or wider than 0.3 m.</td></tr>
+    <tr><td>Save</td><td><code>latest.ply</code> every 30 s, <code>lap_N.ply</code> at each lap, packed <code>.splat.gz</code> copies at stop, all on the T7 in one folder per run.</td></tr>
+  </table>
+  <div class="stats">
+    <div class="stat"><b>30,238</b><span>Gaussians after the 2-lap run</span></div>
+    <div class="stat"><b>59,283</b><span>Gaussians after the 4-lap run</span></div>
+    <div class="stat"><b>whole loop</b><span>covered, live, during autonomous laps</span></div>
+    <div class="stat"><b>5 Hz</b><span>costmap kept while splatting</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>8. Fitting it on the Nano: offload, C++, trimming, quantization</h2>
+  <p>The Orin Nano has 8 GB shared between CPU and GPU, and the driving stack already used ~80% of the CPU. Four changes
+  made a live splat fit without slowing the driving stack:</p>
+  <table>
+    <tr><th style="width:22%">Change</th><th>What we did</th><th style="width:28%">Effect (measured)</th></tr>
+    <tr><td><span class="tag t-teal">1</span><b>Offload to the GPU</b></td><td>Visual odometry runs in cuVSLAM on the GPU. RTAB-Map (CPU) moved to after the drive.</td><td>RTAB-Map had used ~⅔ of a core and slowed the costmap to 3 Hz; costmap back to ~5 Hz.</td></tr>
+    <tr><td><span class="tag t-green">2</span><b>C++ instead of Python</b></td><td>VIGS-Fusion (C++/CUDA) maps during the drive, replacing our Python gsplat trainer, which needed 39 min on the Nano for one recording after the drive. <code>ekf_inputs</code> ported from Python to C++ (same topics and math). Other hot paths sped up: line finder 37.6 → 10.6 ms/frame; IMU parsed from raw bytes (24 → 2.6 µs/msg).</td><td><code>ekf_inputs</code>: ~7% → ~2.3% of the Nano's CPU. Stack: 92% → 81% CPU after the bench-test fixes.</td></tr>
+    <tr><td><span class="tag t-yellow">3</span><b>Trim</b></td><td>320 × 200 input (¼ of the pixels); fixed GPU buffers reserved at start; Gaussians kept only near the driven path; 600-keyframe window; container capped at 2.2 GB. Offline splats: <code>trim.py</code> drops view-dependent colour (SH bands 1–3), near-transparent and oversized Gaussians and outliers.</td><td>VIGS ~1.15 GB RAM, ~13% CPU. Offline sim splat 300 MB → 73 MB (1.21 M → 1.07 M Gaussians).</td></tr>
+    <tr><td><span class="tag t-purple">4</span><b>Quantize the saved splat</b></td><td><code>splat_pack.py</code>: 56 → 32 bytes per Gaussian. Colour, opacity and rotation as 8-bit values; positions and scales kept as float32, so tape lines stay straight; Morton (Z-order) sort, then gzip. Training stays full precision; only the saved file is quantized.</td><td>Live splat 3.2 MB → 1.7 MB; offline splat 73 MB → 31 MB.</td></tr>
+  </table>
+  <h3>Bench test: full driving stack + live VIGS on the Nano</h3>
+  <div class="stats">
+    <div class="stat"><b>32 → 76%</b><span>GPU busy, without → with VIGS</span></div>
+    <div class="stat"><b>6.2 → 9.8 W</b><span>power</span></div>
+    <div class="stat"><b>4.3 / 7.6 GB</b><span>RAM used</span></div>
+    <div class="stat"><b>30 · 30 · 50 Hz</b><span>camera · EKF · gate, unchanged</span></div>
+  </div>
+  <p class="small">Bench test 2026-12-09: the live car stack with VIGS mapping a recorded courtyard drive (395 keyframes). The
+  obstacle limit stayed at 12 Hz and the costmap within its normal 4.5–8.7 Hz. A second bench (car on a stand, RTAB-Map still on)
+  measured CPU ~80% with and without VIGS: VIGS adds GPU load, not CPU.</p>
+  <div class="callout warn"><b>Build note:</b> compiling VIGS on the Nano needs the T7 swap file and one compile job at a time
+  (<code>VIGS_JOBS=1</code>); two jobs froze and rebooted the Nano.</div>
+</section>
+
+<section>
+  <h2>9. After the drive: loop closure, second splat, track map</h2>
+  <p><code>tools/postdrive/postdrive_splat.sh &lt;recording&gt;</code> runs on the Nano with the driving stack stopped (ROS domain 27).
+  A 10-minute drive takes about 33 minutes, unattended.</p>
+  <figure>
+    <img src="diagrams/postdrive.svg" style="max-width:100%; max-height:3.6in">
+    <figcaption>Figure 8. Post-drive pipeline: RTAB-Map finds the drift, then the recording is splatted again and every costmap is laid onto one map.</figcaption>
+  </figure>
+  <ol>
+    <li><b>RTAB-Map over the recording</b> at half speed with a fresh database (2D, 2 Hz loop-closure detection). It recognises places from earlier laps and optimises its graph so the laps agree.</li>
+    <li><b>Corrections:</b> for each keyframe, the 2D transform <code>map → odom</code> (x, y, yaw) = optimised pose × EKF pose⁻¹, written to <code>corrections.json</code>.</li>
+    <li><b>VIGS again</b> over the same recording with <code>pose_frame:=map</code>; <code>corr_tf_pub.py</code> publishes the interpolated correction for every recorded pose, so VIGS sees the EKF's smooth motion with the drift taken out.</li>
+    <li><b>Track map:</b> the recording is replayed through the obstacle node and costmap; every 0.5 s the costmap and pose are saved, moved into the loop-closed frame, and counted per 5 cm cell (line / track / off-track).</li>
+  </ol>
+  <div class="stats">
+    <div class="stat"><b>963</b><span>keyframes in the 4-lap drive</span></div>
+    <div class="stat"><b>734</b><span>loop closures</span></div>
+    <div class="stat"><b>4.0 m · 35°</b><span>EKF error after 10 min, removed</span></div>
+    <div class="stat"><b>13 → 8 m</b><span>width of the four laps' band in the splat</span></div>
+  </div>
+  <figure>
+    <img src="img/splat_before_after.jpg" style="width:100%">
+    <figcaption>Figure 9. The same 4-lap drive from above. Left: live splat on EKF poses (59,283 Gaussians): each lap lands a little rotated. Right: after RTAB-Map (47,617 Gaussians): the laps stack into one band.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/track_map_loopclosed.jpg" style="width:66%">
+    <figcaption>Figure 10. 1,037 costmaps laid onto one map with loop-closed poses. White: lines · grey: track · violet: off-track · blue: the car's four laps.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>10. Offline metric splat pipeline (PC)</h2>
+  <p>The sharp splat used by both simulators is built on the team PC (WSL Ubuntu, conda env with nerfstudio, gsplat,
+  COLMAP 3.11, CUDA 12.8). It is <b>metric</b>: metres, +z up, floor at z = 0, so the sim car, camera height and obstacles have their real sizes.</p>
+  <figure>
+    <img src="diagrams/offline_sim.svg" style="max-width:100%; max-height:3.5in">
+    <figcaption>Figure 11. From a recording to a drivable world.</figcaption>
+  </figure>
+  <table>
+    <tr><th style="width:5%">#</th><th style="width:22%">Script</th><th>What it does</th></tr>
+    <tr><td>1</td><td><code>extract_frames.py</code></td><td>Reads the MCAP bag (even inside a .tar); keeps the sharpest frame every 12 cm or 5° of travel, with aligned depth. Dataset 1: a 15-minute drive → 2,529 keyframes.</td></tr>
+    <tr><td>2</td><td><code>undistort.py</code>, <code>masks.py</code></td><td>OAK calibration → pinhole images; Mask R-CNN person masks for COLMAP and nerfstudio.</td></tr>
+    <tr><td>3</td><td><code>colmap_run.sh</code></td><td>GPU features, sequential + loop matching, mapper: a camera pose for every keyframe.</td></tr>
+    <tr><td>4</td><td><code>align.py</code></td><td>Metric scale from stereo depth; floor plane → +z up, z = 0.</td></tr>
+    <tr><td>5</td><td><code>train_track.sh</code></td><td>nerfstudio splatfacto, 30k steps, ~16–20 min on the 5070 Ti.</td></tr>
+    <tr><td>6</td><td><code>finish.sh</code></td><td>Export, convert to metres, evaluate on held-out frames: <b>25.4 dB PSNR</b> (272k Gaussians), plus a real-vs-splat picture.</td></tr>
+  </table>
+  <ul>
+    <li><b>Phone walk-through:</b> 307 phone frames registered into the car's COLMAP model fill in the floor the car's camera never saw. The phone was 2.3× brighter than the OAK at night, so its frames are <b>tone-matched</b> first (per-channel histogram matching on the floor half). Worst line crossing at the U-turn exit in the sim: 86 cm → 3 cm.</li>
+    <li><b>Obstacles:</b> each cone, chair and the robocar is its own splat from a phone walk-around, cut out, stood upright and scaled to its measured size (cones 9 in tall, 6 × 6 in base; chairs 30 in; robocar 19 × 11 in), with an invisible box collider.</li>
+    <li><b>Limit:</b> a splat is sharp only within about ±0.7 m of where the camera went.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>11. Simulation: Isaac Sim closed loop and the Unity game</h2>
+  <h3>Isaac Sim 6.2 closed loop</h3>
+  <p>The car's <b>own</b> ROS 2 nodes and configs drive a simulated car through the courtyard splat. <b>The real car is the
+  ground truth:</b> the sim car is fitted to real bags, the car's settings are never tuned to the sim, and only planner
+  settings are tested, one change at a time, 5 laps each. Nothing goes to the car without a track test.</p>
+  <figure>
+    <img src="diagrams/isaac.svg" style="max-width:100%; max-height:2.4in">
+    <figcaption>Figure 12. Isaac Sim on Windows renders the camera; the car's stack runs in WSL; Zenoh links them on localhost only.</figcaption>
+  </figure>
+  <table>
+    <tr><th style="width:22%"></th><th>Real car</th><th>Sim</th></tr>
+    <tr><td>Turning</td><td>0.26 m wheelbase, 0.300 rad, 0.84 m radius</td><td>same (bags give 0.83 m)</td></tr>
+    <tr><td>Servo / speed</td><td>0.10 s dead time, 1.5 rad/s slew; 0.30 s speed lag</td><td>fitted from 4 AUTO bags (<code>fit_dynamics.py</code>)</td></tr>
+    <tr><td>Stall</td><td>commands below ~0.2 m/s stall</td><td>|cmd| &lt; 0.2 m/s → 0</td></tr>
+    <tr><td>Camera</td><td>OAK-D Pro W, 0.237 m high, pitch 0.044 rad</td><td>same mount; rendered with the real lens distortion; splat depth with stereo-like noise</td></tr>
+    <tr><td>Ground</td><td>scanned courtyard</td><td>the car follows ground planes from 2,529 real poses</td></tr>
+    <tr><td>Model</td><td>.blob on the OAK</td><td>same network as ONNX on the PC (~17 fps)</td></tr>
+    <tr><td>Not simulated</td><td colspan="2">cuVSLAM (Jetson only; the sim EKF uses wheels + gyro), tyre slip, battery sag</td></tr>
+  </table>
+  <div class="callout ok"><b>Result.</b> Before any tuning, the sim reproduced the real night failure: lines lost at the same
+  planter U-turn entry and the same back-up-and-retry loop. Every planner setting without virtual lines stopped there
+  (0 of 5 laps). <b>Virtual lines</b> (drawn 0.61 m either side of the yellow dashes when the white lines fade) were the only
+  change that got through: 5/5 laps in each repeated run. On real night frames the virtual lines land 8–12 cm from the real line.</div>
+  <h3>Unity / DonkeyCar sim</h3>
+  <p>DonkeyCar's simulator (sdsandbox) was upgraded to Unity 6 with the open-source UnityGaussianSplatting renderer: the
+  courtyard splat becomes a driving game at 59 fps. DonkeyCar's own web controller drives it and records 160 × 120 tubs in the real
+  car's format, so real and sim tubs train one model together. <code>unity/README.md</code> explains how to turn any splat into a game.</p>
+</section>
+
+<section>
+  <h2>12. Data, storage and recordings</h2>
+  <ul>
+    <li><b>Recording:</b> <code>/ws/record.sh</code> writes MCAP to <code>/data/bags/&lt;date_time&gt;/</code> at ~40 MB/s: camera, depth, IMU, model output, obstacles, odometry, planner, commands, TF, plus the costmap and corridor for diagnosis videos.</li>
+    <li><b>Splats:</b> live runs in <code>splats/vigs/&lt;run&gt;/</code>, loop-closed in <code>splats/postdrive/&lt;recording&gt;/</code>; one folder per run, so nothing is overwritten. The Nano is left free after each run (the container exits).</li>
+    <li><b>Post-drive:</b> <code>postdrive/&lt;recording&gt;/</code> holds the RTAB-Map database, graph, corrections and logs.</li>
+    <li><b>Protected runs</b> (2-lap run 2026-12-09, 4-lap run, obstacle runs) are read-only and linked from <code>keep/</code>.</li>
+    <li><b>Large sim assets</b> (splats, Isaac USD scenes, the built Unity sim) are in the GitHub release <code>sim-assets-2026-12-09</code>, not in git.</li>
+  </ul>
+
+  <h2 style="margin-top:14pt">13. Testing and validation method</h2>
+  <table>
+    <tr><th style="width:24%">Level</th><th>What is checked</th></tr>
+    <tr><td>2D Python sims (<code>ros2/tests</code>)</td><td>Each feature in its own ROS domain without a renderer: <code>gate_check</code> (16), <code>perception_sim_check</code> (11: floor fit, slow/stop distances, depth guard alone stops), <code>slam_sim_check</code> (10), <code>nav_sim_check</code> (10: a lap never over a line, around an obstacle, a barrier → stop, back up, wait), EKF, mapping, VIGS, splat packing.</td></tr>
+    <tr><td>On the car</td><td><code>system_check.py</code>: 72 checks of every node, rate, timestamp age, camera calibration, TF tree and the command path down to VESC numbers.</td></tr>
+    <tr><td>Replays of recordings</td><td>New tools are proven on existing recordings before the next drive, not on new test drives (e.g. C++ vs Python <code>ekf_inputs</code>: wheel and VO outputs 100% identical, yaw within 0.05–0.09°).</td></tr>
+    <tr><td>Bench tests</td><td>Car on a stand, full stack: CPU, RAM, GPU, power and topic rates with and without VIGS.</td></tr>
+    <tr><td>Isaac Sim</td><td>Planner changes, 5 laps each, with metrics computed the same way for real and sim bags (reversals/min, full-lock %, off-track events, min radius).</td></tr>
+    <tr><td>Track</td><td>Final check on the real courtyard; nothing tuned in the sim goes to the car without it.</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>14. Results, limits and next steps</h2>
+  <h3>Results</h3>
+  <ul>
+    <li>Full autonomous laps of the courtyard track, both U-turns included; tight passages between obstacles; backing up for a better angle; waiting for people.</li>
+    <li>Smooth real driving after the CPU fixes (RTAB-Map off live, off-track cost 70, +5 cm obstacle margin): "very smooth, no drifts".</li>
+    <li>A live Gaussian splat of the <b>whole</b> loop built on the Nano during autonomous laps, without slowing the driving stack.</li>
+    <li>Post-drive loop closure that removes the EKF's drift (734 closures; 4.0 m / 35° after 10 min) and stacks the laps.</li>
+    <li>A photoreal metric sim (25.4 dB held-out PSNR) where the car's own code reproduced the real night failure, and virtual lines fixed it (0 → 5/5 laps).</li>
+  </ul>
+  <h3>Known limits</h3>
+  <ul>
+    <li><b>Splat sharpness:</b> night footage at 320 × 200 makes the live splat soft; the camera is ~15–25 cm above the ground, so the floor streaks.</li>
+    <li><b>Live drift:</b> ~3.5°/min of heading; RTAB-Map cannot run live beside the costmap on the Nano. The post-drive pass fixes the maps, not the live driving (which does not need a global map).</li>
+    <li><b>Sim:</b> no cuVSLAM, tyre slip or battery sag; the splat is sharp only near where the camera went.</li>
+  </ul>
+  <h3>Next steps</h3>
+  <ol>
+    <li>Track test of <code>virtual_lines: true</code> and <code>backup_full_distance: true</code> on the real car at night, 5 laps.</li>
+    <li>Fine-tune the model on labelled synthetic frames from the sim (people, cones, chairs) with exact labels.</li>
+    <li>A daytime drive, and full 640 × 400 input to VIGS in the post-drive pass (no live cost).</li>
+    <li>Same loop for every change: reproduce in the sim, fix, 5 sim laps, then the real track.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Appendix A. Repository map</h2>
+  <p class="small">github.com/lililen/ECE-MAE148---Fall-2026---Team-9 (fork of KenAce890/ECE-MAE148---Fall-2026---Team-9)</p>
+  <table>
+    <tr><th style="width:30%">Path</th><th>Contents</th></tr>
+    <tr><td><code>ros2/</code></td><td>The ROS 2 stack: <code>robocar26.sh</code> launcher, <code>src/</code> packages, <code>docker/</code> (main and VIGS images, <code>patch_vigs.py</code>), <code>record.sh</code>, <code>fastdds.xml</code>.</td></tr>
+    <tr><td><code>ros2/tests/</code></td><td>System, gate, perception, SLAM, navigation, EKF, mapping, VIGS and splat-pack checks; <code>simworld.py</code>.</td></tr>
+    <tr><td><code>ros2/tools/</code></td><td><code>postdrive/</code> (loop closure + second splat), <code>mapping/</code> (costmap map), <code>video/</code> (drive videos), <code>splat_viewer/</code> (WebGL viewer), <code>nn_replay.py</code>.</td></tr>
+    <tr><td><code>ros2/pc/</code></td><td>PC side: <code>isaac/</code> (Isaac Sim closed loop), <code>nn_sim.py</code>, <code>splat_pack.py</code>, model ONNX, <code>ISAAC_SIM.md</code>.</td></tr>
+    <tr><td><code>ros2/docs/</code></td><td><code>mapping_pipeline.md/.pdf</code>, costmap figures.</td></tr>
+    <tr><td><code>splat/</code></td><td>Metric splat pipeline scripts and per-track READMEs.</td></tr>
+    <tr><td><code>unity/</code>, <code>mycar_sim/</code></td><td>Unity 6 sdsandbox with the splat; DonkeyCar connected to it; how to make a game from a splat.</td></tr>
+    <tr><td><code>mycar*/</code>, <code>donkeycar-patches/</code></td><td>Earlier DonkeyCar cars: CNN pilot, OpenCV line follower, Claude supervisor, DonkeyCar obstacle avoidance.</td></tr>
+    <tr><td><code>docs/architecture/</code></td><td>This document: HTML source, Graphviz diagrams, build script.</td></tr>
+  </table>
+
+  <h2 style="margin-top:14pt">Appendix B. Open-source projects and papers</h2>
+  <table>
+    <tr><th style="width:30%">Used for</th><th>Project (paper)</th></tr>
+    <tr><td>Obstacle model</td><td>Ultralytics YOLO11; COCO (Lin et al., ECCV 2014); SAM 2 (Ravi et al., 2024) for auto-labels; DepthAI on the OAK; OpenCV</td></tr>
+    <tr><td>Localization</td><td>cuVSLAM / Isaac ROS Visual SLAM (Korovko et al., 2025); robot_localization (Moore &amp; Stouch, IAS-13 2014); RTAB-Map (Labbé &amp; Michaud, J. Field Robotics 2019)</td></tr>
+    <tr><td>Planning and control</td><td>OSQP (Stellato et al., Math. Prog. Comp. 2020); ackermann_mux (F1TENTH); vesc driver; PyVESC</td></tr>
+    <tr><td>Gaussian splatting</td><td>3D Gaussian Splatting (Kerbl et al., ACM TOG 2023); VIGS-Fusion (Ndoye, Nègre, Marchand, Ruffier, ICAR 2025); nerfstudio (Tancik et al., SIGGRAPH 2023); gsplat (Ye et al., JMLR 2025); COLMAP (Schönberger &amp; Frahm, CVPR 2016)</td></tr>
+    <tr><td>Simulation</td><td>NVIDIA Isaac Sim 6.2; DonkeyCar; sdsandbox; UnityGaussianSplatting; rmw_zenoh</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

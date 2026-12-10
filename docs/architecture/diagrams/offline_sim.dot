@@ -1,0 +1,14 @@
+digraph G { rankdir=TB;
+#include
+  src [label="Car bag (MCAP)\nor OAK frames\n+ phone walk-through", shape=cylinder];
+  ex [label="extract_frames.py\nsharpest frame every\n12 cm or 5°"];
+  und [label="undistort.py\n+ Mask R-CNN\nperson masks"];
+  col [label="COLMAP\nGPU features,\nsequential + loop matching", fillcolor="#FDF1C7", color="#E0A800"];
+  al [label="align.py\nmetric scale from stereo depth\nfloor = z 0, +z up"];
+  tr [label="nerfstudio splatfacto\n30k steps, ~16–20 min\n(gsplat)", fillcolor="#FDF1C7", color="#E0A800"];
+  fin [label="export + to_metric\nheld-out PSNR 25.4 dB"];
+  obj [label="Object splats\ncones, chairs, car\ncut out, scaled to real size"];
+  isaac [label="Isaac Sim\nUSD scene + colliders\n+ animated people", fillcolor="#EDE3F7", color="#7B4BB7"];
+  unity [label="Unity 6 / sdsandbox\nUnityGaussianSplatting\n59 fps", fillcolor="#EDE3F7", color="#7B4BB7"];
+  src -> ex -> und -> col -> al -> tr -> fin; fin -> isaac; fin -> unity; obj -> isaac;
+}

@@ -1,0 +1,41 @@
+digraph G { rankdir=TB; newrank=true;
+#include
+  ranksep=0.45;
+  subgraph cluster_hw { label="Sensors and inputs"; style="rounded,filled"; fillcolor="#F7F8FA"; color="#C9CFD8";
+    oak [label="OAK-D Pro W camera\nRGB 640×400 · stereo depth · IMU\nYOLO11n-seg runs on the camera chip", fillcolor="#DCE8FA", color="#3A7BD5"];
+    radio [label="RadioMaster Pocket (Bluetooth)\nmode switch · latched e-stop", fillcolor="#FBE3E3", color="#D64545"];
+  }
+  subgraph cluster_nano { label="Jetson Orin Nano 8 GB · ROS 2 Jazzy · domain 26"; style="rounded,filled"; fillcolor="#FBFCFD"; color="#9AA5B4";
+    subgraph cluster_drive { label="container robocar26: driving stack"; style="rounded"; color="#2BB673";
+      per [label="Perception\noak_node · obstacle_node", fillcolor="#DCE8FA", color="#3A7BD5"];
+      loc [label="Localization\ncuVSLAM (GPU) · ekf_inputs (C++) · EKF", fillcolor="#D6EAF2", color="#0B6E99"];
+      nav [label="Navigation\ncostmap_node · planner_node (MPC)", fillcolor="#DDF3E7", color="#2BB673"];
+      safe [label="Safety\nackermann_mux · drive_gate", fillcolor="#FBE3E3", color="#D64545"];
+      rec [label="record.sh\nMCAP, ~40 MB/s"];
+    }
+    subgraph cluster_vigs { label="container robocar26-vigs · 2.2 GB cap"; style="rounded"; color="#E0A800";
+      vigs [label="VIGS-Fusion\nlive Gaussian splat", fillcolor="#FDF1C7", color="#E0A800"];
+    }
+  }
+  vesc [label="VESC\nmotor + steering servo · wheel odometry", fillcolor="#DDF3E7", color="#2BB673"];
+  t7 [label="Samsung T7 SSD\nrecordings · splats · models", shape=cylinder];
+  subgraph cluster_post { label="After the drive · Nano · domain 27"; style="rounded,filled"; fillcolor="#F7F8FA"; color="#C9CFD8";
+    rtab [label="RTAB-Map loop closure\n→ drift corrections", fillcolor="#D6EAF2", color="#0B6E99"];
+    vigs2 [label="VIGS again\nloop-closed splat", fillcolor="#FDF1C7", color="#E0A800"];
+    mos [label="costmap mosaic\n2D map of the track", fillcolor="#DDF3E7", color="#2BB673"];
+  }
+  subgraph cluster_pc { label="Team PC · RTX 5070 Ti"; style="rounded,filled"; fillcolor="#F7F8FA"; color="#C9CFD8";
+    ns [label="Metric splat\nCOLMAP + nerfstudio", fillcolor="#FDF1C7", color="#E0A800"];
+    isaac [label="Isaac Sim closed loop\nthe car's own stack", fillcolor="#EDE3F7", color="#7B4BB7"];
+    unity [label="Unity / DonkeyCar sim", fillcolor="#EDE3F7", color="#7B4BB7"];
+  }
+  {rank=same; per; loc;}
+  {rank=same; nav; vigs;}
+  {rank=same; safe; rec;}
+  oak -> per; oak -> loc [label="stereo, IMU"]; oak -> vigs [label="RGB-D"];
+  per -> nav [label="obstacles, masks"]; loc -> nav [label="pose"]; loc -> vigs [label="EKF pose"];
+  nav -> safe [label="/drive_auto"]; radio -> safe;
+  safe -> vesc [label="/ackermann_cmd"]; vesc -> loc [label="wheel odom", constraint=false, style=dashed];
+  rec -> t7; vigs -> t7 [label="splats"];
+  t7 -> rtab; rtab -> vigs2; rtab -> mos; t7 -> ns [label="bags"]; ns -> isaac; ns -> unity;
+}

@@ -3,6 +3,9 @@ Documenting Code and Design of Team 9 for Building Autonomous Vehicle for ECE/MA
 
 ## Car software
 
+**Architecture and pipelines (PDF):** [docs/Team9_Architecture_and_Pipelines.pdf](docs/Team9_Architecture_and_Pipelines.pdf)
+(source and diagrams in `docs/architecture/`, rebuild with `docs/architecture/build.sh`).
+
 Simulators and obstacle-avoidance files: see **[SIMULATION.md](SIMULATION.md)**.
 
 Donkeycar 5.4 car folders for a Raspberry Pi 5 car with a VESC motor controller,

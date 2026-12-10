@@ -1,0 +1,21 @@
+digraph G { rankdir=TB;
+#include
+  oak [label="oak_node\nRGB 640×400 @30 Hz\ndepth aligned to RGB\nmodel 11–18 Hz", fillcolor="#DCE8FA", color="#3A7BD5"];
+  obs [label="obstacle_node\nfloor fit · 8–60 cm tall\npath strip = width + 5 cm\nslow/stop limits", fillcolor="#DCE8FA", color="#3A7BD5"];
+  cm [label="costmap_node\n8×8 m, 5 cm cells, ~5 Hz\nlines (lethal) · obstacles (+5 cm)\noff-track (70) · virtual lines", fillcolor="#DDF3E7", color="#2BB673"];
+  pl [label="planner_node\ncorridor between lines\nMPC (OSQP), 25 × 0.1 m\nback up 0.97 m when stuck", fillcolor="#DDF3E7", color="#2BB673"];
+  mux [label="ackermann_mux\nradio 100 > planner 50", fillcolor="#FBE3E3", color="#D64545"];
+  gate [label="drive_gate @50 Hz\n0.4 m/s · 0.300 rad caps\nobstacle speed limit\n0.25 s watchdog · e-stop", fillcolor="#FBE3E3", color="#D64545"];
+  vesc [label="VESC\nFOC sensorless\nERPM gain 4480", fillcolor="#DDF3E7", color="#2BB673"];
+  ekf [label="EKF @30 Hz\nodom → base_link", fillcolor="#D6EAF2", color="#0B6E99"];
+  radio [label="RadioMaster\nSA e-stop · SC mode", fillcolor="#FBE3E3", color="#D64545"];
+  oak -> obs [label="detections\ninstances, depth"];
+  oak -> cm [label="RGB, classes"];
+  obs -> cm [label="/obstacles/detections"];
+  obs -> gate [label="/speed_limit"];
+  ekf -> cm; ekf -> pl;
+  cm -> pl [label="/costmap/local"];
+  pl -> mux [label="/drive_auto"];
+  radio -> mux [label="manual"]; radio -> gate [label="e-stop", style=dashed];
+  mux -> gate -> vesc [label="/ackermann_cmd"];
+}

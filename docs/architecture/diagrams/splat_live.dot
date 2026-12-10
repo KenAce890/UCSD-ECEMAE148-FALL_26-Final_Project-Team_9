@@ -1,0 +1,12 @@
+digraph G { rankdir=LR;
+#include
+  in [label="RGB + depth\ndownsampled to 320×200\n+ model classes", fillcolor="#DCE8FA", color="#3A7BD5"];
+  pose [label="EKF pose (TF)\nVIGS does not track", fillcolor="#D6EAF2", color="#0B6E99"];
+  mask [label="Masks\npeople removed\nobstacle edges cleared", fillcolor="#DCE8FA", color="#3A7BD5"];
+  kf [label="Keyframe when covisibility < 0.6\nsliding window of 600"];
+  fit [label="Fit Gaussians on the GPU\n(C++/CUDA, fixed buffers)", fillcolor="#FDF1C7", color="#E0A800"];
+  trim [label="Trim at each keyframe\n> 3 m from the path · outside −0.6…2.3 m\nwider than 0.3 m", fillcolor="#FDF1C7", color="#E0A800"];
+  save [label="latest.ply every 30 s\nlap_N.ply each lap", shape=cylinder];
+  pack [label="splat_pack.py at stop\n56 → 32 B per Gaussian\nMorton order + gzip", fillcolor="#EDE3F7", color="#7B4BB7"];
+  in -> mask -> kf; pose -> kf; kf -> fit -> trim -> fit [constraint=false]; fit -> save -> pack;
+}

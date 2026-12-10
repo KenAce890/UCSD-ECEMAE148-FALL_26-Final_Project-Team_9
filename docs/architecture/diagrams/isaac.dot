@@ -1,0 +1,15 @@
+digraph G { rankdir=LR;
+#include
+  subgraph cluster_w { label="Windows: Isaac Sim 6.2"; style="rounded"; color="#7B4BB7";
+    car [label="robocar_isaac.py\nbicycle model 200 Hz\nservo 0.10 s dead time, 1.5 rad/s\nspeed lag 0.30 s, stall < 0.2 m/s", fillcolor="#EDE3F7", color="#7B4BB7"];
+    cam [label="OAK-D Pro W model\n0.237 m high, real lens distortion\nsplat depth + stereo noise", fillcolor="#EDE3F7", color="#7B4BB7"];
+    scene [label="Courtyard splat\n+ splat cones/chairs\n+ people"];
+  }
+  subgraph cluster_l { label="WSL Ubuntu 24.04: the car's own ROS 2 stack (domain 42)"; style="rounded"; color="#2BB673";
+    nn [label="nn_sim.py\nsame model as ONNX", fillcolor="#DCE8FA", color="#3A7BD5"];
+    stack [label="obstacle_node · EKF\ncostmap · planner\nmux · gate", fillcolor="#DDF3E7", color="#2BB673"];
+    runs [label="run_laps.py · bag_metrics.py\nlaps, reversals, off-track"];
+  }
+  z [label="rmw_zenoh\n127.0.0.1 only", shape=ellipse];
+  scene -> cam; cam -> z [label="RGB, depth, IMU"]; z -> nn; z -> stack; nn -> stack; stack -> z [label="/ackermann_cmd"]; z -> car; car -> runs [label="ground truth"];
+}

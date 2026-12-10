@@ -1,0 +1,12 @@
+digraph G { rankdir=TB;
+#include
+  bag [label="Recording (MCAP)\non the T7", shape=cylinder];
+  rtab [label="1. RTAB-Map over the recording\nhalf speed, 2D, fresh database\nfinds loop closures", fillcolor="#D6EAF2", color="#0B6E99"];
+  corr [label="2. corrections.json\nper keyframe: map → odom\n(optimised × EKF⁻¹)", fillcolor="#D6EAF2", color="#0B6E99"];
+  tf [label="corr_tf_pub.py\ninterpolated map → odom"];
+  vigs [label="3. VIGS again\npose_frame:=map", fillcolor="#FDF1C7", color="#E0A800"];
+  cmr [label="4. costmap replay\nevery 0.5 s: costmap + pose", fillcolor="#DDF3E7", color="#2BB673"];
+  mos [label="costmap_mosaic.py\none 2D map of the track", fillcolor="#DDF3E7", color="#2BB673"];
+  out [label="loop-closed splat", shape=cylinder];
+  bag -> rtab -> corr -> tf -> vigs -> out; bag -> vigs; bag -> cmr -> mos; corr -> mos;
+}
